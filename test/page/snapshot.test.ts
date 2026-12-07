@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { openPage, type Page } from "./page.ts";
 
@@ -87,4 +88,31 @@ test("a snapshot gives the tabs, their history, and the scroll, and restore brin
     `window.dispatchEvent(new KeyboardEvent("keydown", { key: "]", ctrlKey: true }))`,
   );
   await expect.poll(() => page.twinEval("document.title")).toBe("mdb usage guide");
+});
+
+test("a page that starts with a snapshot shows its tabs, not the start document", async () => {
+  const pages = join(import.meta.dirname, "..", "fixtures", "pages");
+  page = await openPage({
+    args: ["test/fixtures/docs"],
+    snapshot: {
+      version: 1,
+      active: 1,
+      tabs: [
+        { root: pages, finder: true, history: [], index: -1 },
+        {
+          root: pages,
+          finder: false,
+          history: [{ path: join(pages, "usage.md"), scroll: 0 }],
+          index: 0,
+        },
+      ],
+    },
+  });
+  await expect
+    .poll(() =>
+      page.eval(
+        `[document.title, document.querySelectorAll(".tab").length, document.querySelectorAll(".finder").length]`,
+      ),
+    )
+    .toEqual(["mdb usage guide", 2, 1]);
 });

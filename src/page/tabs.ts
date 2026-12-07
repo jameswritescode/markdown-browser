@@ -265,6 +265,7 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
 
   return {
     async start() {
+      if (start.snapshot) return this.restore(start.snapshot);
       const first = add(start.root);
       if (start.openPath) await first.open(start.openPath, { heading: start.heading });
       else if (start.waitToken) {

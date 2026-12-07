@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
-import type { StartOptions } from "../shared/types.ts";
+import type { PaneSnapshot, StartOptions } from "../shared/types.ts";
 import { alive, instancesDir } from "./registry.ts";
 
 /** The version of the messages between the pane CLI and the daemon. */
@@ -24,10 +24,30 @@ export type DaemonMessage =
   | OpenPane
   /** The pane stopped, for example after ctrl+q. The pane CLI exits with the code. */
   | { type: "closed"; code: number }
+  /** The tabs of the pane changed. The pane CLI keeps the last snapshot, for a crash. */
+  | { type: "snapshot"; snapshot: PaneSnapshot }
   | { type: "error"; message: string };
 
 export function daemonSocket(env: NodeJS.ProcessEnv = process.env): string {
   return join(dirname(instancesDir(env)), "daemon.sock");
+}
+
+/** Counts daemon crashes, so that a pane CLI stops when the daemon crashes again and again. */
+export class Restarts {
+  private times: number[] = [];
+
+  constructor(
+    private readonly max: number,
+    private readonly windowMs: number,
+  ) {}
+
+  /** Records a crash at `now`, and says if the CLI may start the daemon again. */
+  allow(now = Date.now()): boolean {
+    this.times = this.times.filter((at) => now - at < this.windowMs);
+    if (this.times.length >= this.max) return false;
+    this.times.push(now);
+    return true;
+  }
 }
 
 /** A start that takes longer than this does not block a new start. */

@@ -211,6 +211,8 @@ With `MDB_DAEMON=1`, one Electron process (the daemon) shows all the mdb panes o
 - **Panes**: for each `open-pane`, the daemon calls `openPane` with the terminal of the pane (`src/main/daemon.ts`). pixel reads the terminal and the render options from the environment of the pane (`sessionEnv`). The frame cap is set for each pane with `setRender`. Each pane writes its own registry record and serves its own control socket (`publishPane` in `src/main/publish.ts`). Thus the `mdb` command finds and uses a daemon pane as it finds a pane with its own Electron.
 - **Close**: `ctrl+q` stops the root of the pane. The daemon sends `closed`, and the pane CLI exits. If the pane CLI stops first, for example because the user closed the pane, the daemon stops the root of that pane.
 - **Idle**: the daemon quits 15 seconds after its last pane closes.
+- **Snapshots**: each second, the daemon asks each page for its snapshot (see [Snapshots](#snapshots)). It adds the text of the stdin documents, and sends the snapshot to the pane CLI if it changed. The pane CLI keeps the last snapshot in memory.
+- **Crash**: if the socket closes with no `closed` message, the daemon stopped. The pane CLI connects again, or starts a new daemon, and sends `open-pane` with the last snapshot in the start options (`snapshot`). The page then shows the tabs of the snapshot, and not the start document. After 3 crashes in 60 seconds, the pane CLI stops and prints an error (`Restarts`).
 
 ## Tests and tools
 

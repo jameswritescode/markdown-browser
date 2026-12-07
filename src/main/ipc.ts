@@ -72,6 +72,17 @@ export function attachIpc(
   };
 }
 
+/** The stdin documents with these keys that the page in `contents` has. */
+export function stdinDocs(contents: WebContents, keys: string[]): Record<string, StdinDoc> {
+  const session = sessions.get(contents);
+  const docs: Record<string, StdinDoc> = {};
+  for (const key of keys) {
+    const doc = session?.stdin.get(key);
+    if (doc) docs[key] = doc;
+  }
+  return docs;
+}
+
 function sessionOf(event: { sender: WebContents }): PageSession {
   const session = sessions.get(event.sender);
   if (!session) throw new Error("mdb: no pane for this page");

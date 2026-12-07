@@ -11,6 +11,7 @@ import {
   type DaemonMessage,
   listenDaemon,
   onMessages,
+  Restarts,
   send,
 } from "../src/core/daemon.ts";
 
@@ -86,4 +87,11 @@ test("only one CLI starts the daemon; a lock of a stopped or slow start does not
   const old = new Date(Date.now() - 60_000);
   utimesSync(`${path}.starting`, old, old);
   expect(claimStart(path)).not.toBeNull();
+});
+
+test("a pane CLI starts the daemon again after a crash, but not after 3 crashes in 60 seconds", () => {
+  const restarts = new Restarts(3, 60_000);
+  expect([0, 10_000, 20_000].map((at) => restarts.allow(at))).toEqual([true, true, true]);
+  expect(restarts.allow(30_000)).toBe(false);
+  expect(restarts.allow(61_000)).toBe(true);
 });

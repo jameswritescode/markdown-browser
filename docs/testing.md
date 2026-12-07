@@ -74,7 +74,9 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 | `page.clipboard()`           | Gives the text that the page copied with `window.mdb.copy`, in order.                        |
 | `page.log`                   | The console messages of the page, and `quit` when the page asked mdb to quit.                |
 
-`openPage` takes `args` (the `mdb` arguments), and also `cwd`, `width`, `height`, `theme`, `background`, and `twin`. `args` are relative to `cwd`. The default `cwd` is the repository root.
+`openPage` takes `args` (the `mdb` arguments), and also `cwd`, `width`, `height`, `theme`, `background`, `twin`, and `snapshot`. `args` are relative to `cwd`. The default `cwd` is the repository root.
+
+`snapshot` puts a snapshot in the start options, as the daemon does after a crash. Its paths must be absolute.
 
 `twin` gives the `mdb` arguments of a second page in the same Electron process. Use `page.twinEval(code)` to run JavaScript in it. When the twin asks mdb to quit, `page.log` gets `twin-quit`. Use a twin to test two pages in one process, or to restore a snapshot into a new page.
 
@@ -112,7 +114,7 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 | `tabs.test.ts`         | Tabs: open, switch, the state of each tab, file changes, close, and quit.         |
 | `stdin.test.ts`        | Documents from stdin in tabs.                                                     |
 | `sessions.test.ts`     | Two pages in one process: start options, stdin documents, and quit.               |
-| `snapshot.test.ts`     | A snapshot of the tabs, and a restore into a new page.                            |
+| `snapshot.test.ts`     | A snapshot of the tabs, a restore into a new page, and a start with a snapshot.   |
 | `copy-code.test.ts`    | The copy button of a code block.                                                  |
 | `wide.test.ts`         | The layout in a wide window.                                                      |
 | `showcase.test.ts`     | `docs/showcase.md`: diagrams, images, alerts, and code, with screenshots.         |
@@ -150,7 +152,7 @@ node bin/mdb.js - </dev/null                 # mdb: stdin is empty
 
 To check a pipe into mdb in the current pane, run `printf '# Hi\n' | node bin/mdb.js` in a shell pane, and make sure that the keys work. `cmux send-key` does not reach mdb. To quit mdb from a script, send the raw byte: `cmux send --surface <surface> $'\x03'`.
 
-To check the daemon, give `MDB_DAEMON=1` to two or more panes. A new pane from `--split` does not get the variable. Thus open the panes with the terminal, for example `rex split -- env MDB_DAEMON=1 node bin/mdb.js docs/showcase.md`. Then make sure that one Electron shows all the panes (`pgrep -fl daemon.sock`), that `ctrl+q` closes only its own pane, and that the daemon quits about 15 seconds after the last pane closes. The daemon writes to `~/.local/state/mdb/daemon.log`.
+To check the daemon, give `MDB_DAEMON=1` to two or more panes. A new pane from `--split` does not get the variable. Thus open the panes with the terminal, for example `rex split -- env MDB_DAEMON=1 node bin/mdb.js docs/showcase.md`. Then make sure that one Electron shows all the panes (`pgrep -fl daemon.sock`), that `ctrl+q` closes only its own pane, that the daemon quits about 15 seconds after the last pane closes, and that the panes come back with their tabs after `kill -9` of the daemon. The daemon writes to `~/.local/state/mdb/daemon.log`.
 
 Run `pnpm build` before these commands. An mdb that is already open uses its old code. Quit it with `ctrl+q`, or open a new pane with `--new`.
 

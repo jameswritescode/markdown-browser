@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, openSync, readFileSync } from "node:fs";
+import type { Socket } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import {
@@ -19,13 +20,14 @@ import {
   daemonSocket,
   type OpenPane,
   onMessages,
+  Restarts,
   send,
 } from "../core/daemon.ts";
 import { claimProfile, profileBase } from "../core/profile.ts";
 import { type InstanceInfo, listInstances } from "../core/registry.ts";
 import { stdinKey } from "../core/stdin.ts";
 import { listWaiting, longWait, markWaiting } from "../core/waiting.ts";
-import type { Direction, Launch } from "../shared/types.ts";
+import type { Direction, Launch, PaneSnapshot } from "../shared/types.ts";
 import {
   chooseAction,
   headingWarning,
@@ -225,14 +227,60 @@ function pixelBin(): string {
 
 /**
  * Shows mdb in this pane through the daemon, and starts the daemon if none runs. Gives the exit
- * code when the pane cannot open.
+ * code when the pane cannot open. If the daemon stops, starts it again and shows the last
+ * snapshot of the pane, at most 3 times in 60 seconds.
  */
 async function openInDaemon(
   pane: Omit<OpenPane, "type" | "protocol">,
 ): Promise<number | { stopped(): boolean; exited: Promise<number>; stop(): void }> {
   const path = daemonSocket();
+  const first = await connectOrStart(path);
+  if (!first) return fail(`mdb: the mdb daemon did not start within ${DAEMON_START_MS / 1000}s`);
+  const restarts = new Restarts(3, 60_000);
+  let snapshot: PaneSnapshot | null = null;
+  let finished = false;
+  let stopping = false;
+  let current = first;
+  const exited = new Promise<number>((done) => {
+    const finish = (code: number) => {
+      finished = true;
+      done(code);
+    };
+    const attach = (socket: Socket) => {
+      current = socket;
+      onMessages(socket, (message) => {
+        if (message.type === "closed") finish(message.code);
+        else if (message.type === "error") finish(fail(`mdb: ${message.message}`));
+        else if (message.type === "snapshot") snapshot = message.snapshot;
+      });
+      socket.on("close", async () => {
+        if (finished) return;
+        if (stopping) return finish(1);
+        if (!restarts.allow()) return finish(fail("mdb: the mdb daemon stopped 3 times in 60s"));
+        const next = await connectOrStart(path);
+        if (!next) return finish(fail("mdb: the mdb daemon stopped, and did not start again"));
+        attach(next);
+        // The snapshot has the stdin document, so the page must not wait for it again.
+        const start = snapshot ? { ...pane.start, waitToken: null, snapshot } : pane.start;
+        send(next, { type: "open-pane", protocol: DAEMON_PROTOCOL, ...pane, start });
+      });
+    };
+    attach(first);
+  });
+  send(first, { type: "open-pane", protocol: DAEMON_PROTOCOL, ...pane });
+  return {
+    stopped: () => finished,
+    exited,
+    stop: () => {
+      stopping = true;
+      current.destroy();
+    },
+  };
+}
+
+/** Connects to the daemon. Only one CLI starts it; the others wait for its socket. */
+async function connectOrStart(path: string): Promise<Socket | null> {
   let socket = await connectDaemon(path);
-  // Only one CLI starts the daemon. The others wait for its socket.
   const deadline = Date.now() + DAEMON_START_MS;
   while (!socket && Date.now() < deadline) {
     const release = claimStart(path);
@@ -252,25 +300,7 @@ async function openInDaemon(
       socket = await connectDaemon(path);
     }
   }
-  if (!socket) return fail(`mdb: the mdb daemon did not start within ${DAEMON_START_MS / 1000}s`);
-  const connection = socket;
-  let finished = false;
-  const exited = new Promise<number>((done) => {
-    onMessages(connection, (message) => {
-      if (message.type === "closed") {
-        finished = true;
-        done(message.code);
-      } else if (message.type === "error") {
-        finished = true;
-        done(fail(`mdb: ${message.message}`));
-      }
-    });
-    connection.on("close", () => {
-      if (!finished) done(fail("mdb: the mdb daemon stopped"));
-    });
-  });
-  send(connection, { type: "open-pane", protocol: DAEMON_PROTOCOL, ...pane });
-  return { stopped: () => finished, exited, stop: () => connection.destroy() };
+  return socket;
 }
 
 /**

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { BrowserWindow, type WebContents } from "@zenbu-labs/pixel/electron";
 import { parseArgs } from "../core/args.ts";
+import type { PaneSnapshot } from "../shared/types.ts";
 import { attachIpc } from "../main/ipc.ts";
 import { lockNavigation } from "../main/navigation.ts";
 
@@ -24,6 +25,8 @@ export interface PageConfig {
   theme?: Theme;
   /** The `mdb` arguments of a second page that the same process opens first. */
   twin?: string[];
+  /** A snapshot in the start options, as the daemon gives after a crash. Paths are absolute. */
+  snapshot?: PaneSnapshot;
 }
 
 export interface PageEvents {
@@ -78,7 +81,8 @@ export async function openPage(config: PageConfig, events: PageEvents) {
   contents.on("console-message", (event) => events.console(event.level, event.message));
   contents.on("render-process-gone", (_event, details) => events.gone(details.reason));
   const clipboard: string[] = [];
-  attachIpc(parsed.start, contents, {
+  const start = config.snapshot ? { ...parsed.start, snapshot: config.snapshot } : parsed.start;
+  attachIpc(start, contents, {
     copy: (text) => clipboard.push(text),
     quit: () => events.quit(),
   });
