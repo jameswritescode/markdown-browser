@@ -35,7 +35,14 @@ function menuItems(menu: PageMenu): MenuItem[] {
   return items;
 }
 
-export interface PaneEvents {
+export interface PaneOptions {
+  /** The terminal device of the pane. pixel uses its own terminal when this is missing. */
+  tty?: string;
+  cwd?: string;
+  /** The environment of the pane, where pixel finds the terminal and the render options. */
+  env?: Record<string, string>;
+  /** The most frames each second for this pane. */
+  fps?: number | null;
   /** The page can take a document from outside. */
   ready?(pane: Pane): void;
   /**
@@ -52,7 +59,7 @@ export interface Pane {
   stop(): void;
 }
 
-export function openPane(options: StartOptions, events: PaneEvents = {}): Pane {
+export function openPane(options: StartOptions, config: PaneOptions = {}): Pane {
   let view: WebViewHandle | null = null;
   let closeMenu: (() => void) | null = null;
   let detachIpc: (() => void) | null = null;
@@ -66,6 +73,9 @@ export function openPane(options: StartOptions, events: PaneEvents = {}): Pane {
 
   const root = createRoot({
     name: "mdb",
+    ...(config.tty && { tty: config.tty }),
+    ...(config.cwd && { cwd: config.cwd }),
+    ...(config.env && { sessionEnv: config.env }),
     // pixel zooms the page when the terminal's cell size changes, as for a font zoom. A Rex pane
     // that gets its real size after mdb starts looks like one, and the page becomes about 2.3 times
     // too large. mdb keeps the page at zoom 1, as it does when the page loads.
@@ -86,10 +96,10 @@ export function openPane(options: StartOptions, events: PaneEvents = {}): Pane {
       }
       return false;
     },
-    ...(events.exit && {
+    ...(config.exit && {
       onExit: (code: number) => {
         detachIpc?.();
-        events.exit?.(code);
+        config.exit?.(code);
       },
     }),
   });
@@ -101,13 +111,14 @@ export function openPane(options: StartOptions, events: PaneEvents = {}): Pane {
   };
 
   if (options.background === "transparent") root.setClearColor([0, 0, 0, 0]);
+  if (config.fps) root.setRender({ maxFps: config.fps });
 
   const attach = (contents: WebContents) => {
     detachIpc?.();
     detachIpc = attachIpc(options, contents, {
       copy: (text) => root.setClipboard(text),
       quit: () => pane.stop(),
-      ready: () => events.ready?.(pane),
+      ready: () => config.ready?.(pane),
     });
   };
 

@@ -1,6 +1,6 @@
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { openSync, readFileSync } from "node:fs";
+import { mkdirSync, openSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import {
@@ -12,6 +12,16 @@ import {
 } from "@zenbu-labs/pixel/terminal";
 import { parseArgs } from "../core/args.ts";
 import { type StdinContent, sendControl } from "../core/control.ts";
+import {
+  claimStart,
+  connectDaemon,
+  DAEMON_PROTOCOL,
+  daemonSocket,
+  type OpenPane,
+  onMessages,
+  send,
+} from "../core/daemon.ts";
+import { claimProfile, profileBase } from "../core/profile.ts";
 import { type InstanceInfo, listInstances } from "../core/registry.ts";
 import { stdinKey } from "../core/stdin.ts";
 import { listWaiting, longWait, markWaiting } from "../core/waiting.ts";
@@ -65,6 +75,7 @@ mdb skill install    install the mdb skill for Claude Code and Codex
 const PACKAGE_ROOT = join(__dirname, "..", "..");
 const BIN = join(PACKAGE_ROOT, "bin", "mdb.js");
 const REGISTER_TIMEOUT_MS = 15_000;
+const DAEMON_START_MS = 15_000;
 const WAITING_NOTE = "mdb starts when the terminal shows the pane";
 // A plain pipe that sends nothing in this time is not markdown for mdb, so mdb shows the file list.
 const PIPE_WAIT_MS = 5_000;
@@ -129,17 +140,15 @@ export async function main(argv: string[]): Promise<number> {
 }
 
 async function runHere(launch: Launch, content: StdinContent | null, host: Host): Promise<number> {
-  const pixelDir = dirname(dirname(require.resolve("@zenbu-labs/pixel")));
-  const pixelPackage = JSON.parse(readFileSync(join(pixelDir, "package.json"), "utf8")) as {
-    bin: { pixel: string };
-  };
   // pixel reads keys from stdin. When stdin was a pipe, it gets the terminal instead. It
   // must be the terminal's own device: pixel finds its pane by the name, and /dev/tty
   // names no pane.
   let keys: "inherit" | number = "inherit";
-  const env = { ...process.env, ...pixelEnv(withDefaults(launch.render, host.render)) };
+  let device: string | null = null;
+  const render = withDefaults(launch.render, host.render);
+  const env = { ...process.env, ...pixelEnv(render) };
   if (!process.stdin.isTTY) {
-    const device = keyDevice(callerTty().path) ?? keyDevice(stdoutTty());
+    device = keyDevice(callerTty().path) ?? keyDevice(stdoutTty());
     try {
       if (!device) throw new Error("no device");
       keys = openSync(device, "r");
@@ -160,23 +169,153 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
   const start = content
     ? { ...launch.start, tab, openPath: null, waitToken: token }
     : { ...launch.start, tab };
-  const child = spawn(
-    process.execPath,
-    [join(pixelDir, pixelPackage.bin.pixel), PACKAGE_ROOT, "--", JSON.stringify(start)],
-    { stdio: [keys, "inherit", "inherit"], env },
-  );
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
-    process.on(signal, () => child.kill(signal));
-  const exited = new Promise<number>((done) =>
-    child.on("exit", (code, signal) => done(code ?? (signal ? 128 : 0))),
-  );
+
+  let stopped: () => boolean;
+  let exited: Promise<number>;
+  let stop: () => void;
+  if (process.env.MDB_DAEMON === "1") {
+    const tty = device ?? stdinTty();
+    if (!tty) return fail("mdb: no terminal to show mdb in");
+    const strings = Object.fromEntries(
+      Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+    );
+    const pane = await openInDaemon({
+      tty,
+      cwd: process.cwd(),
+      env: strings,
+      start,
+      fps: render.fps,
+    });
+    if (typeof pane === "number") return pane;
+    ({ stopped, exited, stop } = pane);
+  } else {
+    // This process runs as long as mdb, so it holds the folder for mdb.
+    const profile = claimProfile(profileBase());
+    process.on("exit", () => profile.release());
+    const child = spawn(
+      process.execPath,
+      [pixelBin(), PACKAGE_ROOT, "--", JSON.stringify(start), `--user-data-dir=${profile.dir}`],
+      { stdio: [keys, "inherit", "inherit"], env },
+    );
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+      process.on(signal, () => child.kill(signal));
+    exited = new Promise<number>((done) =>
+      child.on("exit", (code, signal) => done(code ?? (signal ? 128 : 0))),
+    );
+    stopped = () => child.exitCode !== null;
+    stop = () => child.kill("SIGTERM");
+  }
   if (!content || !token) return exited;
   // Say why only after pixel gives the terminal back.
-  const sent = await sendWhenStarted(token, launch, content, child);
+  const sent = await sendWhenStarted(token, launch, content, stopped);
   const problem = sent && "problem" in sent ? sent.problem : null;
-  if (problem) child.kill("SIGTERM");
+  if (problem) stop();
   const code = await exited;
   return problem ? fail(problem) : code;
+}
+
+const pixelDir = () => dirname(dirname(require.resolve("@zenbu-labs/pixel")));
+
+function pixelBin(): string {
+  const pixelPackage = JSON.parse(readFileSync(join(pixelDir(), "package.json"), "utf8")) as {
+    bin: { pixel: string };
+  };
+  return join(pixelDir(), pixelPackage.bin.pixel);
+}
+
+/**
+ * Shows mdb in this pane through the daemon, and starts the daemon if none runs. Gives the exit
+ * code when the pane cannot open.
+ */
+async function openInDaemon(
+  pane: Omit<OpenPane, "type" | "protocol">,
+): Promise<number | { stopped(): boolean; exited: Promise<number>; stop(): void }> {
+  const path = daemonSocket();
+  let socket = await connectDaemon(path);
+  // Only one CLI starts the daemon. The others wait for its socket.
+  const deadline = Date.now() + DAEMON_START_MS;
+  while (!socket && Date.now() < deadline) {
+    const release = claimStart(path);
+    if (release) {
+      // A daemon can have started after the first connect.
+      socket = await connectDaemon(path);
+      if (!socket) {
+        startDaemon(path);
+        while (!socket && Date.now() < deadline) {
+          await sleep(100);
+          socket = await connectDaemon(path);
+        }
+      }
+      release();
+    } else {
+      await sleep(100);
+      socket = await connectDaemon(path);
+    }
+  }
+  if (!socket) return fail(`mdb: the mdb daemon did not start within ${DAEMON_START_MS / 1000}s`);
+  const connection = socket;
+  let finished = false;
+  const exited = new Promise<number>((done) => {
+    onMessages(connection, (message) => {
+      if (message.type === "closed") {
+        finished = true;
+        done(message.code);
+      } else if (message.type === "error") {
+        finished = true;
+        done(fail(`mdb: ${message.message}`));
+      }
+    });
+    connection.on("close", () => {
+      if (!finished) done(fail("mdb: the mdb daemon stopped"));
+    });
+  });
+  send(connection, { type: "open-pane", protocol: DAEMON_PROTOCOL, ...pane });
+  return { stopped: () => finished, exited, stop: () => connection.destroy() };
+}
+
+/**
+ * Starts the daemon in the background. It holds its own user data folder. The pixel command needs
+ * a terminal, and the daemon has none. Thus this starts pixel's Electron with pixel's bootstrap,
+ * as the pixel command does.
+ */
+function startDaemon(path: string): void {
+  const profile = claimProfile(profileBase());
+  const logDir = dirname(path);
+  mkdirSync(logDir, { recursive: true });
+  const log = openSync(join(logDir, "daemon.log"), "a");
+  // The daemon serves many panes: the settings of this pane go in its open-pane message.
+  const env = { ...process.env };
+  for (const name of [
+    "ELECTRON_RUN_AS_NODE",
+    "PIXEL_TTY",
+    "PIXEL_FPS",
+    "TERMINAL_BROWSER_FRAMES",
+    "TERMINAL_BROWSER_PRESENT",
+  ])
+    delete env[name];
+  const pixel = pixelDir();
+  const child = spawn(
+    join(pixel, "electron", "dist", "Electron.app", "Contents", "MacOS", "pixel"),
+    [
+      join(pixel, "dist", "bootstrap.js"),
+      join(PACKAGE_ROOT, "dist", "main", "main.js"),
+      JSON.stringify({ daemon: path }),
+      `--user-data-dir=${profile.dir}`,
+    ],
+    { detached: true, stdio: ["ignore", log, log], env, cwd: PACKAGE_ROOT },
+  );
+  if (child.pid) profile.handOver(child.pid);
+  else profile.release();
+  child.unref();
+}
+
+/** The name of the terminal on stdin, from `tty`. */
+function stdinTty(): string | null {
+  try {
+    return execFileSync("tty", { stdio: [0, "pipe", "ignore"], encoding: "utf8" }).trim();
+  } catch {
+    return null;
+  }
 }
 
 /** The name of the terminal on stdout, from `tty`. */
@@ -196,12 +335,12 @@ async function sendWhenStarted(
   token: string,
   launch: Launch,
   content: StdinContent,
-  child: ChildProcess | null,
+  stopped: () => boolean,
 ): Promise<{ reply: Record<string, unknown> } | { problem: string } | null> {
   let deadline = Date.now() + REGISTER_TIMEOUT_MS;
   let told = false;
   while (Date.now() < deadline) {
-    if (child && child.exitCode !== null) return null;
+    if (stopped()) return null;
     // A new pane can wait for its size until the terminal shows it, with no time limit.
     const waiting = listWaiting().find((found) => found.token === token);
     if (waiting) {
@@ -274,7 +413,8 @@ async function openSplit(
   callerPath: string | null,
   content: StdinContent | null,
 ): Promise<number> {
-  const before = new Set(listInstances().map((instance) => instance.pid));
+  // A socket, not a process id: a daemon shows many panes in one process.
+  const before = new Set(listInstances().map((instance) => instance.socket));
   const splitAt = Date.now();
   const token = content ? randomUUID() : null;
   try {
@@ -289,7 +429,7 @@ async function openSplit(
     return fail(`mdb: ${terminal.name}: ${(error as Error).message}`);
   }
   if (content && token) {
-    const sent = await sendWhenStarted(token, launch, content, null);
+    const sent = await sendWhenStarted(token, launch, content, () => false);
     if (!sent || "problem" in sent) return fail(sent?.problem ?? "mdb: mdb quit");
     say(`mdb: opened ${describe(launch, content)} in a new pane (${direction})`);
     const warning = headingWarning(sent.reply, launch.start.heading);
@@ -299,7 +439,7 @@ async function openSplit(
   const deadline = Date.now() + REGISTER_TIMEOUT_MS;
   while (Date.now() < deadline) {
     if (
-      listInstances().some((instance) => !before.has(instance.pid) && instance.tab === from.tab)
+      listInstances().some((instance) => !before.has(instance.socket) && instance.tab === from.tab)
     ) {
       say(`mdb: opened ${describe(launch, null)} in a new pane (${direction})`);
       return 0;

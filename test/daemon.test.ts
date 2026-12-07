@@ -1,0 +1,89 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import type { Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import {
+  claimStart,
+  connectDaemon,
+  daemonSocket,
+  type DaemonMessage,
+  listenDaemon,
+  onMessages,
+  send,
+} from "../src/core/daemon.ts";
+
+let state: string;
+let path: string;
+const closers: (() => void)[] = [];
+beforeEach(() => {
+  state = mkdtempSync(join(tmpdir(), "mdb-daemon-"));
+  path = join(state, "daemon.sock");
+});
+afterEach(() => {
+  for (const close of closers.splice(0)) close();
+  rmSync(state, { recursive: true, force: true });
+});
+
+const next = (socket: Socket) =>
+  new Promise<DaemonMessage>((done) => {
+    const stop = onMessages(socket, (message) => {
+      stop();
+      done(message);
+    });
+  });
+
+test("the daemon socket is in the mdb state folder", () => {
+  expect(daemonSocket({ XDG_STATE_HOME: state })).toBe(join(state, "mdb", "daemon.sock"));
+});
+
+test("no daemon: connect gives null", async () => {
+  expect(await connectDaemon(path)).toBeNull();
+  writeFileSync(path, "");
+  expect(await connectDaemon(path)).toBeNull();
+});
+
+test("a client and the daemon send messages both ways, one JSON object on each line", async () => {
+  const accepted: Socket[] = [];
+  const server = await listenDaemon(path, (socket) => accepted.push(socket));
+  closers.push(() => server.close());
+  const client = (await connectDaemon(path))!;
+  closers.push(() => client.destroy());
+  await expect.poll(() => accepted.length).toBe(1);
+
+  const atDaemon = next(accepted[0]!);
+  send(client, { type: "closed", code: 3 });
+  expect(await atDaemon).toEqual({ type: "closed", code: 3 });
+
+  const atClient = next(client);
+  send(accepted[0]!, { type: "error", message: "a\nb" });
+  expect(await atClient).toEqual({ type: "error", message: "a\nb" });
+});
+
+test("a second daemon cannot take the socket of a running one, but takes a stale socket", async () => {
+  const first = await listenDaemon(path, () => {});
+  await expect(listenDaemon(path, () => {})).rejects.toThrow("already running");
+  await new Promise((done) => first.close(done));
+  writeFileSync(path, "");
+  const second = await listenDaemon(path, () => {});
+  closers.push(() => second.close());
+  expect(await connectDaemon(path)).not.toBeNull();
+});
+
+test("only one CLI starts the daemon; a lock of a stopped or slow start does not block", () => {
+  const first = claimStart(path);
+  expect(first).not.toBeNull();
+  expect(claimStart(path, process.ppid)).toBeNull();
+  first!();
+  expect(claimStart(path, process.ppid)).not.toBeNull();
+
+  const deadPid = spawnSync("true").pid!;
+  writeFileSync(`${path}.starting`, String(deadPid));
+  expect(claimStart(path)).not.toBeNull();
+
+  writeFileSync(`${path}.starting`, String(process.ppid));
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(`${path}.starting`, old, old);
+  expect(claimStart(path)).not.toBeNull();
+});

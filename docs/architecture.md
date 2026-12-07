@@ -131,9 +131,9 @@ A stdin document has no file. A key takes the place of its path everywhere in th
 
 An mdb that an agent opens must be easy to find again. Two parts make this possible: the instance registry, and the control socket.
 
-- **Registry** (`src/core/registry.ts`): each running mdb writes `<pid>.json` in `~/.local/state/mdb/instances` (or `$XDG_STATE_HOME/mdb/instances`). The record has the process id, the socket path, the terminal tab, the wait token, and the protocol version (`PROTOCOL`). An mdb with no protocol version is from before folder and stdin tabs. The CLI sends only a file to it, and opens a new pane for a folder or for stdin. `listInstances` removes the records of processes that stopped.
+- **Registry** (`src/core/registry.ts`): each running mdb pane writes `<id>.json` in `~/.local/state/mdb/instances` (or `$XDG_STATE_HOME/mdb/instances`). The `id` is the process id. A daemon shows many panes in one process, so its id for each pane is `<pid>-<n>`. The record has the process id, the socket path, the terminal tab, the wait token, and the protocol version (`PROTOCOL`). An mdb with no protocol version is from before folder and stdin tabs. The CLI sends only a file to it, and opens a new pane for a folder or for stdin. `listInstances` removes the records of processes that stopped.
 - **Waiting** (`src/core/waiting.ts`): before mdb calls the host's `ready()`, it writes `<pid>.waiting` in the same folder, with its tab and wait token (`markWaiting`). It removes the file when `ready()` resolves. The extension is not `.json`, because an older mdb reads all `.json` files as instances. The CLI that opened the pane reads these files with `listWaiting`. `listInstances` and `listWaiting` both use `readRecords`, which also removes the records of processes that stopped. A pane that the user can see waits for about half a second, so the CLI acts only on a record that is more than 2 seconds old (`longWait`). For a file or a folder, the CLI then stops and says that mdb starts when the terminal shows the pane. For stdin, the CLI waits with no time limit and sends the text when mdb starts.
-- **Control socket** (`src/core/control.ts`): each mdb listens on `<pid>.sock` in the same folder. A message is one line of JSON. The open message is `{cmd: "open", path, root, heading, mode, content?}`. `path` is a file, a stdin key, or `null` for the file list of `root`. `content` holds the text of a stdin document. `openRequest` fills in `root` and `mode` for a message from an older mdb.
+- **Control socket** (`src/core/control.ts`): each mdb pane listens on `<id>.sock` in the same folder. A message is one line of JSON. The open message is `{cmd: "open", path, root, heading, mode, content?}`. `path` is a file, a stdin key, or `null` for the file list of `root`. `content` holds the text of a stdin document. `openRequest` fills in `root` and `mode` for a message from an older mdb.
 - **Ready**: mdb writes its record only after the page calls `window.mdb.ready()`. Thus the CLI never finds an mdb that cannot open a document yet.
 
 When the main process gets an open message, it calls `window.mdbRemote.open()` in the page. The page does one open at a time, so two pipes with the same title cannot make two tabs. `routeOpen` (`src/page/tab-route.ts`) then decides what to do, in this order:
@@ -194,6 +194,23 @@ The build also copies `index.html` and `style.css` to `dist/page/`. It also writ
 - `index.html` has a Content Security Policy. Scripts can only come from the page's own files.
 - `lockNavigation` (`src/main/navigation.ts`) stops all navigation away from the page. Links go through `classifyLink` (`src/core/links.ts`). A web link opens in your default browser. A different local file opens in Finder.
 - The page does not have Node access. The bridge gives it only the calls in `MdbBridge`.
+
+## User data
+
+Electron keeps its caches in a user data folder. Electron processes that use one folder at the same time share one disk cache, and that can crash them. Thus each Electron of mdb claims its own folder (`claimProfile` in `src/core/profile.ts`): `~/Library/Application Support/jamesnewton-mdb`, then `jamesnewton-mdb-2`, and so on. A folder is in use while its `mdb.lock` file has the id of a running process. The CLI claims the folder and gives it to Electron with `--user-data-dir`. When all 32 folders are in use, the CLI uses a new temporary folder.
+
+- **One mdb in a pane**: the CLI runs as long as mdb, so the CLI holds the folder, and releases it when it exits.
+- **The daemon**: the CLI that starts the daemon gives the folder to the daemon (`handOver`). The daemon releases it when it quits (`releaseProfile`). The folder stays, because Chromium writes to it while it quits. The next Electron that needs a folder uses it again.
+
+## The daemon
+
+With `MDB_DAEMON=1`, one Electron process (the daemon) shows all the mdb panes of the user. This is a test feature. Without it, each pane starts its own Electron, as before.
+
+- **Pane CLI**: the `mdb` process in the pane does the same work as before up to `host.ready()`. Then it connects to `~/.local/state/mdb/daemon.sock` (`src/core/daemon.ts`), or starts the daemon if no daemon answers. It sends `open-pane` with its terminal device, its folder, its environment, the start options, and the frame cap. It stays connected while the pane is open, and exits with the code in the `closed` message.
+- **Start**: the pixel command needs a terminal, and the daemon has none. Thus the CLI starts pixel's Electron with pixel's `bootstrap.js` and `dist/main/main.js`, as the pixel command does. The start options are `{"daemon": <socket>}`. The daemon writes to `daemon.log` next to the socket. Only one CLI starts the daemon: it takes the lock file `daemon.sock.starting` (`claimStart`). The other CLIs wait for the socket. A lock of a process that stopped, or that is older than 20 seconds, does not block a start. If a second daemon starts all the same, it sees the first on the socket and quits.
+- **Panes**: for each `open-pane`, the daemon calls `openPane` with the terminal of the pane (`src/main/daemon.ts`). pixel reads the terminal and the render options from the environment of the pane (`sessionEnv`). The frame cap is set for each pane with `setRender`. Each pane writes its own registry record and serves its own control socket (`publishPane` in `src/main/publish.ts`). Thus the `mdb` command finds and uses a daemon pane as it finds a pane with its own Electron.
+- **Close**: `ctrl+q` stops the root of the pane. The daemon sends `closed`, and the pane CLI exits. If the pane CLI stops first, for example because the user closed the pane, the daemon stops the root of that pane.
+- **Idle**: the daemon quits 15 seconds after its last pane closes.
 
 ## Tests and tools
 

@@ -23,6 +23,26 @@ test("instances live under XDG_STATE_HOME, or ~/.local/state", () => {
   expect(instancesDir({ HOME: "/h" })).toMatch(/\.local\/state\/mdb\/instances$/);
 });
 
+test("one process can register many panes, each with its own record and socket", () => {
+  const one = registerInstance({ tab: "w:1", token: null, id: `${process.pid}-1` }, env);
+  const two = registerInstance({ tab: "w:2", token: "t", id: `${process.pid}-2` }, env);
+  expect([one.socket, two.socket]).toEqual([
+    join(instancesDir(env), `${process.pid}-1.sock`),
+    join(instancesDir(env), `${process.pid}-2.sock`),
+  ]);
+  expect(
+    listInstances(env)
+      .map((found) => [found.pid, found.tab])
+      .sort(),
+  ).toEqual([
+    [process.pid, "w:1"],
+    [process.pid, "w:2"],
+  ]);
+  one.withdraw();
+  expect(listInstances(env).map((found) => found.tab)).toEqual(["w:2"]);
+  two.withdraw();
+});
+
 test("a registered instance is listed until it is withdrawn", () => {
   const record = registerInstance({ tab: "w:1", token: "t0k" }, env);
   expect(record.socket).toBe(join(instancesDir(env), `${process.pid}.sock`));

@@ -27,20 +27,31 @@ export function instancesDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(base, "mdb", "instances");
 }
 
-export function instanceSocket(env: NodeJS.ProcessEnv = process.env): string {
-  return join(instancesDir(env), `${process.pid}.sock`);
+/**
+ * The control socket of a pane. `id` names the record and the socket. It is the process id when
+ * the process shows one pane, and is different for each pane when one process shows many.
+ */
+export function instanceSocket(
+  env: NodeJS.ProcessEnv = process.env,
+  id = String(process.pid),
+): string {
+  return join(instancesDir(env), `${id}.sock`);
 }
 
 export function registerInstance(
-  { tab, token }: { tab: string | null; token: string | null },
+  {
+    tab,
+    token,
+    id = String(process.pid),
+  }: { tab: string | null; token: string | null; id?: string },
   env: NodeJS.ProcessEnv = process.env,
 ): InstanceInfo & { withdraw(): void } {
   const dir = instancesDir(env);
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${process.pid}.json`);
+  const file = join(dir, `${id}.json`);
   const info: InstanceInfo = {
     pid: process.pid,
-    socket: instanceSocket(env),
+    socket: instanceSocket(env, id),
     tab,
     token,
     protocol: PROTOCOL,
@@ -56,7 +67,8 @@ export function registerInstance(
   };
 }
 
-function alive(pid: number): boolean {
+/** True when a process with this id runs. */
+export function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;

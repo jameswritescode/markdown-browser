@@ -150,6 +150,8 @@ node bin/mdb.js - </dev/null                 # mdb: stdin is empty
 
 To check a pipe into mdb in the current pane, run `printf '# Hi\n' | node bin/mdb.js` in a shell pane, and make sure that the keys work. `cmux send-key` does not reach mdb. To quit mdb from a script, send the raw byte: `cmux send --surface <surface> $'\x03'`.
 
+To check the daemon, give `MDB_DAEMON=1` to two or more panes. A new pane from `--split` does not get the variable. Thus open the panes with the terminal, for example `rex split -- env MDB_DAEMON=1 node bin/mdb.js docs/showcase.md`. Then make sure that one Electron shows all the panes (`pgrep -fl daemon.sock`), that `ctrl+q` closes only its own pane, and that the daemon quits about 15 seconds after the last pane closes. The daemon writes to `~/.local/state/mdb/daemon.log`.
+
 Run `pnpm build` before these commands. An mdb that is already open uses its old code. Quit it with `ctrl+q`, or open a new pane with `--new`.
 
 In cmux, an agent can find and close the test pane:
