@@ -69,11 +69,14 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 | `page.hover(selector)`       | Moves the mouse to the center of the element. Fails if the selector finds no element.        |
 | `page.scroll(700)`           | Scrolls the reader (or the page) down by the number of pixels.                               |
 | `page.eval(code)`            | Runs JavaScript in the page and gives the result. If the result is a promise, it waits.      |
+| `page.twinEval(code)`        | Runs JavaScript in the twin page (see `twin` below), as `page.eval` does.                    |
 | `page.shot("top")`           | Saves `top.png` and `top.txt` in `build/page/<test file>/`.                                  |
 | `page.clipboard()`           | Gives the text that the page copied with `window.mdb.copy`, in order.                        |
 | `page.log`                   | The console messages of the page, and `quit` when the page asked mdb to quit.                |
 
-`openPage` takes `args` (the `mdb` arguments), and also `cwd`, `width`, `height`, `theme`, and `background`. `args` are relative to `cwd`. The default `cwd` is the repository root.
+`openPage` takes `args` (the `mdb` arguments), and also `cwd`, `width`, `height`, `theme`, `background`, and `twin`. `args` are relative to `cwd`. The default `cwd` is the repository root.
+
+`twin` gives the `mdb` arguments of a second page in the same Electron process. Use `page.twinEval(code)` to run JavaScript in it. When the twin asks mdb to quit, `page.log` gets `twin-quit`. Use a twin to test two pages in one process, or to restore a snapshot into a new page.
 
 `test/page/page.ts` also gives `makeFiles`, `writeFile`, `removeFile`, and `sleep`. The paths are relative to the repository root.
 
@@ -108,6 +111,7 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 | `remote.test.ts`       | A remote open with a heading, and a heading that does not match.                  |
 | `tabs.test.ts`         | Tabs: open, switch, the state of each tab, file changes, close, and quit.         |
 | `stdin.test.ts`        | Documents from stdin in tabs.                                                     |
+| `sessions.test.ts`     | Two pages in one process: start options, stdin documents, and quit.               |
 | `copy-code.test.ts`    | The copy button of a code block.                                                  |
 | `wide.test.ts`         | The layout in a wide window.                                                      |
 | `showcase.test.ts`     | `docs/showcase.md`: diagrams, images, alerts, and code, with screenshots.         |

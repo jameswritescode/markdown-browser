@@ -47,10 +47,14 @@ flowchart LR
    - **here**: stdout is a terminal and there is no `--split`. The CLI starts pixel with the package folder and the start options as JSON. pixel starts Electron with `dist/main/main.js`.
    - **reuse**: a running mdb shows the same terminal tab, and there is no `--new`. The CLI sends the file, the folder, or the stdin document to that mdb. Read [Panes and the control socket](#panes-and-the-control-socket).
    - **split**: in all other cases, the CLI asks the terminal for a new pane. The new pane runs `mdb` with the same options and a hidden `--tab` argument. If stdout is not a terminal (an agent's shell), the CLI acts as if you gave `--split right`.
-4. In the main process, `src/main/main.tsx` reads the start options. It makes the pixel root, and shows the page in one transparent `WebView`.
+4. In the main process, `src/main/main.tsx` reads the start options and calls `openPane` (`src/main/pane.tsx`). `openPane` makes the pixel root, and shows the page in one transparent `WebView`. Then `main.tsx` starts the control socket when the page is ready.
 5. The page (`src/page/app.ts`) gets the start options with `window.mdb.start()`. It makes the first tab, and opens the file or the finder.
 
 Before step 3, the CLI reads stdin (`src/cli/stdin.ts`) in these cases: you gave `-`; or you gave no file or folder, and stdin is a pipe, a socket, or a file. With `--title`, that read waits for the end of stdin. Without `-` or `--title`, it stops if no text comes in 5 seconds. Read [Stdin documents](#stdin-documents).
+
+### One process, many pages
+
+The main process keeps the IPC state of each page in its own object: the start options, the scans, the file watchers, and the stdin documents (`attachIpc` in `src/main/ipc.ts`). The IPC handlers are the same for all pages. Each handler finds the state of the page from the sender of the message. Thus one Electron process can show many pages. Today each mdb shows one page. The page tests use two pages in one process.
 
 ## The page
 
@@ -157,7 +161,7 @@ The terminal always comes from pixel's `detect`. pixel puts multiplexers, for ex
 - **pixel** (`pixelHost`): pixel does all the work, and chooses all render options. In cmux, the tab comes from `CMUX_WORKSPACE_ID`. In herdr, the tab comes from `HERDR_TAB_ID`. pixel draws to herdr through the herdr graphics socket.
 - **Rex** (`rexHost` in `src/cli/rex.ts`): pixel finds Rex panes and opens them. A Rex pane is a block, and its tab is the window of the block. pixel also chooses how to draw in Rex: patched frames sent as tiles, in files. mdb sets only one render option in Rex: at most 60 frames each second. pixel's default is the highest refresh rate of all the displays, for example 120 on a MacBook. On a local display, 60 is as smooth as 120. When the Rex app connects over a network, for example through Tailscale, each frame goes over the network, and more frames make Rex lag. These options are better in Rex than the options that mdb set before (10 frames each second, as kitty animation frames). A new Rex pane starts at 80×24 with 8×16 cells and no pixel size. It gets its real size when a Rex window shows it: about half a second later when Rex is in front, but possibly much later when Rex is minimized. Thus, in an 80×24 pane, `ready()` asks the terminal for the cell size (`CSI 16 t`, `queryCell` in `src/cli/pane-size.ts`). If the cells are 8×16, the pane is a new Rex pane, and `ready()` waits until the pane changes size, with no time limit. Thus, the first frames have the correct size. A real pane can also be 80×24. If the terminal does not send the cell size, `ready()` waits for at most 1 second.
 
-pixel zooms the page when the cell size of the terminal changes, as for a font zoom. A Rex pane that gets its real size after pixel starts looks like a font zoom, and the page becomes about 2.3 times too large. Thus, on each resize, the main process sets the zoom of the page to 1 (`onResize` in `src/main/main.tsx`). It also does this when the page loads.
+pixel zooms the page when the cell size of the terminal changes, as for a font zoom. A Rex pane that gets its real size after pixel starts looks like a font zoom, and the page becomes about 2.3 times too large. Thus, on each resize, the main process sets the zoom of the page to 1 (`onResize` in `src/main/pane.tsx`). It also does this when the page loads.
 
 To change what mdb does in a different terminal, write a function that takes the pixel `Terminal` and gives a `Host`. Add it to `HOSTS` with the name that pixel gives the terminal.
 

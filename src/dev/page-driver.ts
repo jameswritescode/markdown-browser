@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { BrowserWindow, type WebContents } from "@zenbu-labs/pixel/electron";
 import { parseArgs } from "../core/args.ts";
-import { registerIpc } from "../main/ipc.ts";
+import { attachIpc } from "../main/ipc.ts";
 import { lockNavigation } from "../main/navigation.ts";
 
 export type Modifier = "meta" | "control" | "shift" | "alt";
@@ -22,6 +22,8 @@ export interface PageConfig {
   height?: number;
   background?: string;
   theme?: Theme;
+  /** The `mdb` arguments of a second page that the same process opens first. */
+  twin?: string[];
 }
 
 export interface PageEvents {
@@ -76,12 +78,10 @@ export async function openPage(config: PageConfig, events: PageEvents) {
   contents.on("console-message", (event) => events.console(event.level, event.message));
   contents.on("render-process-gone", (_event, details) => events.gone(details.reason));
   const clipboard: string[] = [];
-  registerIpc(
-    parsed.start,
-    (text) => clipboard.push(text),
-    () => contents,
-    () => events.quit(),
-  );
+  attachIpc(parsed.start, contents, {
+    copy: (text) => clipboard.push(text),
+    quit: () => events.quit(),
+  });
   const pageUrl = pathToFileURL(join(__dirname, "..", "..", "dist", "page", "index.html")).href;
   lockNavigation(contents, pageUrl);
   await win.loadURL(pageUrl);

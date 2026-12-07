@@ -1,7 +1,16 @@
 /** A command to the page harness, one on each stdin line. */
 export interface Command {
   id: number;
-  action: "key" | "type" | "hover" | "click" | "scroll" | "eval" | "shot" | "clipboard";
+  action:
+    | "key"
+    | "type"
+    | "hover"
+    | "click"
+    | "scroll"
+    | "eval"
+    | "shot"
+    | "clipboard"
+    | "twin-eval";
   args: unknown[];
 }
 
