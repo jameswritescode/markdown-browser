@@ -46,3 +46,14 @@ test("all lists every entry, back and forward", () => {
   h.back();
   expect(h.all()).toEqual(["a", "b"]);
 });
+
+test("load replaces the entries and sets the current one", () => {
+  const h = new History<string>();
+  h.push("x");
+  h.load(["a", "b", "c"], 1);
+  expect([h.current, h.position, h.canBack, h.canForward]).toEqual(["b", 1, true, true]);
+  h.load(["a"], 5);
+  expect([h.current, h.position]).toEqual(["a", 0]);
+  h.load([], 0);
+  expect([h.current, h.position]).toEqual([null, -1]);
+});

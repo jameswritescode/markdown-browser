@@ -1,0 +1,90 @@
+import { afterEach, expect, test } from "vitest";
+import { openPage, type Page } from "./page.ts";
+
+let page: Page;
+afterEach(() => page?.close());
+
+// Absolute paths in the page, and a snapshot with paths relative to the repository and the
+// scroll as "top" or "down", because the exact fraction depends on fonts and images.
+const HELPERS = `
+  window.abs = (path) => location.pathname.replace(/dist\\/page\\/index.html$/, path);
+  window.rel = (path) => path.startsWith(window.abs("")) ? path.slice(window.abs("").length) : path;
+  window.shape = (s) => ({
+    active: s.active,
+    tabs: s.tabs.map((t) => ({
+      root: window.rel(t.root),
+      finder: t.finder,
+      index: t.index,
+      history: t.history.map((e) => [window.rel(e.path), e.scroll > 0.05 ? "down" : "top"]),
+    })),
+  });
+  true;
+`;
+
+const PIPED = { key: "stdin:piped", text: "# Piped\n\nFrom a pipe.\n", title: "Piped" };
+
+test("a snapshot gives the tabs, their history, and the scroll, and restore brings them back", async () => {
+  page = await openPage({
+    args: ["test/fixtures/pages/showcase.md"],
+    twin: ["test/fixtures/docs"],
+    width: 1000,
+    height: 600,
+  });
+  await page.eval(HELPERS);
+  await page.twinEval(HELPERS);
+
+  // Tab 1: showcase.md, then usage.md, then back to showcase.md, scrolled down.
+  await page.scroll(1500);
+  await page.eval(
+    `window.mdbRemote.open({ path: abs("test/fixtures/pages/usage.md"), root: abs("test/fixtures/pages"), heading: null, mode: "replace" })`,
+  );
+  await page.key("[", ["control"]);
+  await expect.poll(() => page.eval("document.title")).toBe("Markdown showcase");
+  // Tab 2: a stdin document. Tab 3: the file list of a folder.
+  await page.eval(
+    `window.mdbRemote.open({ path: "${PIPED.key}", root: abs("test"), heading: null, mode: "tab", content: ${JSON.stringify(PIPED)} })`,
+  );
+  await page.eval(
+    `window.mdbRemote.open({ path: null, root: abs("test/fixtures/docs"), heading: null, mode: "tab" })`,
+  );
+  await page.click(".tab");
+  await expect.poll(() => page.eval("document.title")).toBe("Markdown showcase");
+
+  const snapshot = await page.eval<{ stdin?: unknown }>("window.mdbRemote.snapshot()");
+  const expected = {
+    active: 0,
+    tabs: [
+      {
+        root: "test/fixtures/pages",
+        finder: false,
+        index: 0,
+        history: [
+          ["test/fixtures/pages/showcase.md", "down"],
+          ["test/fixtures/pages/usage.md", "top"],
+        ],
+      },
+      { root: "test", finder: false, index: 0, history: [["stdin:piped", "top"]] },
+      { root: "test/fixtures/docs", finder: true, index: -1, history: [] },
+    ],
+  };
+  expect(await page.eval(`shape(${JSON.stringify(snapshot)})`)).toEqual(expected);
+
+  // The twin is a new mdb with only a file list. The main process gives the stdin text.
+  snapshot.stdin = { [PIPED.key]: { text: PIPED.text, title: PIPED.title, base: "/" } };
+  await page.twinEval(`window.mdbRemote.restore(${JSON.stringify(snapshot)})`);
+  expect(await page.twinEval("shape(window.mdbRemote.snapshot())")).toEqual(expected);
+  expect(
+    await page.twinEval(`[
+      document.title,
+      document.querySelectorAll(".tab").length,
+      document.querySelector(".reader:not([hidden]) .reader-scroll").scrollTop > 0,
+      document.querySelectorAll(".tab-pane")[1]?.querySelector(".markdown-body h1")?.textContent,
+    ]`),
+  ).toEqual(["Markdown showcase", 3, true, "Piped"]);
+
+  // The history works after a restore: forward goes to usage.md, at the top.
+  await page.twinEval(
+    `window.dispatchEvent(new KeyboardEvent("keydown", { key: "]", ctrlKey: true }))`,
+  );
+  await expect.poll(() => page.twinEval("document.title")).toBe("mdb usage guide");
+});

@@ -84,6 +84,12 @@ Many finders and readers can exist at the same time. Thus they obey these rules:
 - The reader does not watch files and does not set `document.title`. It calls `onState()`, and `tabs.ts` does these jobs for all the tabs.
 - `tabs.ts` handles `ctrl+t`, `ctrl+w`, `ctrl+h`, and `ctrl+l` in the capture phase. Thus the keys never get to a text field. For example, `ctrl+h` in a text field does not delete a character.
 
+### Snapshots
+
+`window.mdbRemote.snapshot()` gives the tabs of the page as a `PaneSnapshot` (`src/shared/types.ts`): the front tab, and for each tab its folder, whether it shows the file list, and its history. Each history entry has a path and a scroll position. The scroll position is a fraction of the scroll range, so it is near the correct place if the file or the pane size changed. The page does not keep the text of stdin documents. Thus the main process adds them in `stdin`.
+
+`window.mdbRemote.restore(snapshot)` removes all tabs, and makes the tabs of the snapshot. It does one job at a time with the remote opens. The current document of each tab renders at its scroll position. The other history entries render when you go back or forward to them.
+
 ## Render a document
 
 1. The reader calls `window.mdb.render(path)`.

@@ -1,5 +1,5 @@
 import { isStdinKey } from "../shared/stdin-key.ts";
-import type { StartOptions } from "../shared/types.ts";
+import type { PaneSnapshot, StartOptions } from "../shared/types.ts";
 import { el } from "./dom.ts";
 import { stepMatch } from "./find.ts";
 import { createTab, type Tab } from "./tab.ts";
@@ -236,6 +236,30 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
     return { heading: opened.heading, result };
   };
 
+  const restoreNow = async (snapshot: PaneSnapshot) => {
+    for (const [key, doc] of Object.entries(snapshot.stdin ?? {}))
+      await window.mdb.putStdin(key, doc);
+    waiting = null;
+    const old = tabs.splice(0);
+    const kept = new Set(snapshot.tabs.flatMap((tab) => tab.history.map((entry) => entry.path)));
+    const gone = old
+      .flatMap((tab) => tab.historyPaths())
+      .filter((path) => isStdinKey(path) && !kept.has(path));
+    if (gone.length) window.mdb.forgetStdin([...new Set(gone)]);
+    for (const tab of old) tab.destroy();
+    changed.clear();
+    active = -1;
+    if (!snapshot.tabs.length) {
+      await add(start.root).showFinder();
+      return;
+    }
+    const made = snapshot.tabs.map((tab) => make(tab.root));
+    tabs.push(...made);
+    activate(Math.min(Math.max(snapshot.active, 0), tabs.length - 1));
+    await Promise.all(made.map((tab, i) => tab.restore(snapshot.tabs[i]!)));
+    sync();
+  };
+
   // One open at a time, so two pipes with the same title cannot make two tabs.
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -253,6 +277,16 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
     },
     open(request: RemoteOpen): Promise<Opened> {
       const next = queue.then(() => openNow(request));
+      queue = next.catch(() => {});
+      return next;
+    },
+    /** The tabs, their history, and the scroll. The main process adds the stdin documents. */
+    snapshot(): PaneSnapshot {
+      return { version: 1, active, tabs: tabs.map((tab) => tab.snapshot()) };
+    },
+    /** Replaces all tabs with the tabs of a snapshot. */
+    restore(snapshot: PaneSnapshot): Promise<void> {
+      const next = queue.then(() => restoreNow(snapshot));
       queue = next.catch(() => {});
       return next;
     },

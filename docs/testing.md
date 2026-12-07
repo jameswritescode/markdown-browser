@@ -112,6 +112,7 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 | `tabs.test.ts`         | Tabs: open, switch, the state of each tab, file changes, close, and quit.         |
 | `stdin.test.ts`        | Documents from stdin in tabs.                                                     |
 | `sessions.test.ts`     | Two pages in one process: start options, stdin documents, and quit.               |
+| `snapshot.test.ts`     | A snapshot of the tabs, and a restore into a new page.                            |
 | `copy-code.test.ts`    | The copy button of a code block.                                                  |
 | `wide.test.ts`         | The layout in a wide window.                                                      |
 | `showcase.test.ts`     | `docs/showcase.md`: diagrams, images, alerts, and code, with screenshots.         |

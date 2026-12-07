@@ -98,6 +98,31 @@ export interface StdinDoc {
   sentAt?: number;
 }
 
+/** A document in the history of a tab, and how far down the reader was. */
+export interface HistorySnapshot {
+  path: string;
+  /** The scroll position as a fraction of the scroll range, from 0 (top) to 1 (end). */
+  scroll: number;
+}
+
+export interface TabSnapshot {
+  root: string;
+  /** True when the tab shows its file list. */
+  finder: boolean;
+  history: HistorySnapshot[];
+  /** The current entry of `history`, or -1 when it is empty. */
+  index: number;
+}
+
+/** The tabs of an mdb pane, so that a new page can show them again. */
+export interface PaneSnapshot {
+  version: 1;
+  active: number;
+  tabs: TabSnapshot[];
+  /** The stdin documents of the tabs. The main process adds them: the page does not keep them. */
+  stdin?: Record<string, StdinDoc>;
+}
+
 export interface MdbBridge {
   start(): Promise<StartOptions>;
   scan(root: string): Promise<ScanResult>;

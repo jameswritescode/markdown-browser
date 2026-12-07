@@ -1,6 +1,6 @@
 import { mount, parse } from "pele";
 import { findHeading } from "../core/heading.ts";
-import type { OutlineItem, RenderedDoc } from "../shared/types.ts";
+import type { HistorySnapshot, OutlineItem, RenderedDoc } from "../shared/types.ts";
 import { addCopyButtons } from "./copy-code.ts";
 import { el } from "./dom.ts";
 import { findMatches, stepMatch } from "./find.ts";
@@ -9,8 +9,14 @@ import { History } from "./history.ts";
 
 interface ReaderEntry {
   path: string;
-  scrollY: number;
+  /** The scroll position in pixels, or null when the entry came from a snapshot. */
+  scrollY: number | null;
+  /** The scroll position as a fraction of the scroll range. */
+  fraction: number;
 }
+
+/** Where a render puts the scroll: pixels, a fraction of the range, or the top or an anchor. */
+type Keep = number | { fraction: number } | null;
 
 export interface ReaderOptions {
   root(): string;
@@ -70,6 +76,18 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
 
   const layout = () => {
     content.classList.toggle("with-outline", outlineShown && (current?.outline.length ?? 0) > 0);
+  };
+
+  const scrollFraction = () => {
+    const range = scroller.scrollHeight - scroller.clientHeight;
+    return range > 0 ? scroller.scrollTop / range : 0;
+  };
+
+  /** Keeps the scroll of the current entry, so that back, forward, and a snapshot find it. */
+  const saveHere = () => {
+    const here = history.current;
+    if (here && !root.hidden)
+      history.replace({ path: here.path, scrollY: scroller.scrollTop, fraction: scrollFraction() });
   };
 
   const relPath = (path: string) => {
@@ -278,7 +296,7 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
 
   const render = async (
     path: string,
-    keepScroll: number | null,
+    keep: Keep,
     anchor: string | null,
     heading: string | null = null,
   ): Promise<boolean | null> => {
@@ -303,6 +321,10 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     paintOutline(doc.outline);
     layout();
     watchHeadings();
+    const keepScroll =
+      keep === null || typeof keep === "number"
+        ? keep
+        : keep.fraction * (scroller.scrollHeight - scroller.clientHeight);
     if (keepScroll !== null) scroller.scrollTo({ top: keepScroll });
     else if (!(anchor && scrollToId(anchor))) scroller.scrollTo({ top: 0 });
     if (pendingFind) runFind(pendingFind, "top");
@@ -322,24 +344,22 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
   const open = async (
     path: string,
     anchor: string | null = null,
-    scrollY: number | null = null,
+    keep: Keep = null,
     heading: string | null = null,
   ) => {
-    return render(path, scrollY, anchor, heading);
+    return render(path, keep, anchor, heading);
   };
 
   const navigate = async (path: string, anchor: string | null, heading: string | null = null) => {
-    const here = history.current;
-    if (here) history.replace({ path: here.path, scrollY: scroller.scrollTop });
-    history.push({ path, scrollY: 0 });
+    saveHere();
+    history.push({ path, scrollY: 0, fraction: 0 });
     return open(path, anchor, null, heading);
   };
 
   const step = async (direction: "back" | "forward") => {
-    const here = history.current;
-    if (here) history.replace({ path: here.path, scrollY: scroller.scrollTop });
+    saveHere();
     const entry = direction === "back" ? history.back() : history.forward();
-    if (entry) await open(entry.path, null, entry.scrollY);
+    if (entry) await open(entry.path, null, entry.scrollY ?? { fraction: entry.fraction });
   };
 
   const showLinkNotice = (anchorEl: HTMLElement, text: string) => {
@@ -429,27 +449,55 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     { passive: true },
   );
 
+  // A hidden reader still has its last document. It renders the new one out of sight, with its
+  // layout, so that the last document does not flash and scrolling works.
+  const showWhenRendered = async <T>(work: () => Promise<T>): Promise<T> => {
+    const hiding = root.hidden || loads > 0;
+    if (hiding) {
+      loads++;
+      root.classList.add("loading");
+    }
+    root.hidden = false;
+    try {
+      return await work();
+    } finally {
+      if (hiding && --loads === 0) root.classList.remove("loading");
+    }
+  };
+
   return {
     async open(path: string, { find, heading }: { find?: string; heading?: string | null } = {}) {
       pendingFind = find?.trim() || null;
-      // A hidden reader still has its last document. It renders the new one out of sight, with
-      // its layout, so that the last document does not flash and scrolling works.
-      const hiding = root.hidden || loads > 0;
-      if (hiding) {
-        loads++;
-        root.classList.add("loading");
-      }
-      root.hidden = false;
-      try {
-        return { heading: await navigate(path, null, heading?.trim() || null) };
-      } finally {
-        if (hiding && --loads === 0) root.classList.remove("loading");
-      }
+      return {
+        heading: await showWhenRendered(() => navigate(path, null, heading?.trim() || null)),
+      };
+    },
+    /** The history, with the scroll of each entry. */
+    snapshot(): { history: HistorySnapshot[]; index: number } {
+      saveHere();
+      return {
+        history: history.all().map((entry) => ({
+          path: entry.path,
+          scroll: Math.round(entry.fraction * 10_000) / 10_000,
+        })),
+        index: history.position,
+      };
+    },
+    /** Takes the history of a snapshot. With `show`, renders its current entry at its scroll. */
+    async restore(entries: HistorySnapshot[], index: number, show: boolean) {
+      history.load(
+        entries.map((entry) => ({ path: entry.path, scrollY: null, fraction: entry.scroll })),
+        index,
+      );
+      const here = history.current;
+      if (!show || !here) return;
+      await showWhenRendered(() => render(here.path, { fraction: here.fraction }, null));
     },
     show() {
       root.hidden = false;
     },
     hide() {
+      saveHere();
       root.hidden = true;
       closeFind(false);
       opts.onState();

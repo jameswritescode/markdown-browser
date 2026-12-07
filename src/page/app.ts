@@ -16,7 +16,11 @@ async function main(): Promise<void> {
   const start = await window.mdb.start();
   applyTheme(start);
   const tabs = mountTabs(document.getElementById("app")!, start);
-  window.mdbRemote = { open: (request) => tabs.open(request) };
+  window.mdbRemote = {
+    open: (request) => tabs.open(request),
+    snapshot: () => tabs.snapshot(),
+    restore: (snapshot) => tabs.restore(snapshot),
+  };
   window.mdb.ready();
   await tabs.start();
 }
