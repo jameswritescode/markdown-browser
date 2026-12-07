@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -9,16 +9,22 @@ const args = process.argv.slice(2);
 const seconds = 6;
 const outDir = join(root, "build", "smoke");
 const out = join(outDir, "pty.out");
-const log = join(
-  process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state"),
-  "pixel",
-  "logs",
-  "markdown-browser.stderr.log",
-);
+// Its own state folder: the smoke test starts its own mdb daemon, and never uses a running one.
+const state = join(outDir, "state");
+const daemon = process.env.MDB_DAEMON !== "0";
+const logs = [
+  join(
+    daemon ? state : (process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state")),
+    "pixel",
+    "logs",
+    "markdown-browser.stderr.log",
+  ),
+  join(state, "mdb", "daemon.log"),
+];
 
 mkdirSync(outDir, { recursive: true });
 rmSync(out, { force: true });
-rmSync(log, { force: true });
+for (const log of logs) rmSync(log, { force: true });
 
 const quoted = [
   join(root, "bin", "mdb.js"),
@@ -34,6 +40,7 @@ const env = Object.fromEntries(
       !name.startsWith("REX_") && !name.startsWith("HERDR_") && !name.startsWith("TERM_PROGRAM"),
   ),
 );
+if (daemon) env.XDG_STATE_HOME = state;
 const child = spawn(
   "script",
   ["-q", out, "sh", "-c", `stty cols 140 rows 45; PIXEL_SKIP_GRAPHICS_CHECK=1 node ${quoted}`],
@@ -46,10 +53,15 @@ const child = spawn(
 
 await new Promise((done) => setTimeout(done, seconds * 1000));
 const alive = child.exitCode === null;
-const logText = existsSync(log) ? readFileSync(log, "utf8") : "";
+const logText = logs.map((log) => (existsSync(log) ? readFileSync(log, "utf8") : "")).join("\n");
 try {
   process.kill(-child.pid, "SIGTERM");
 } catch {}
+// The daemon does not belong to the pseudo-terminal. Its start options name its socket.
+if (daemon)
+  try {
+    execFileSync("pkill", ["-f", join(state, "mdb", "daemon.sock")]);
+  } catch {}
 await new Promise((done) => setTimeout(done, 500));
 
 const output = existsSync(out) ? readFileSync(out) : Buffer.alloc(0);

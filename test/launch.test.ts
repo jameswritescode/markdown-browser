@@ -94,6 +94,17 @@ test("the split command passes a wait token, with the folder as the path", () =>
   ]);
 });
 
+test("with MDB_DAEMON=0, the split command gives MDB_DAEMON=0 to the new pane", () => {
+  expect(
+    splitCommand("n", "m", launch({ split: "right" }), null, null, { MDB_DAEMON: "0" }),
+  ).toEqual(["/usr/bin/env", "MDB_DAEMON=0", "n", "m", "/d/a.md"]);
+  expect(splitCommand("n", "m", launch({ split: "right" }), null, null, {})).toEqual([
+    "n",
+    "m",
+    "/d/a.md",
+  ]);
+});
+
 test("the split command starts this mdb with the same options and the tab", () => {
   const command = splitCommand(
     "/usr/bin/node",

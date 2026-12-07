@@ -30,9 +30,12 @@ export function splitCommand(
   launch: Launch,
   tab: string | null,
   waitToken: string | null = null,
+  env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   const { start } = launch;
-  const command = [node, bin, start.openPath ?? start.root];
+  // The terminal starts the new pane with its own environment, not with the environment of this CLI.
+  const command = env.MDB_DAEMON === "0" ? ["/usr/bin/env", "MDB_DAEMON=0"] : [];
+  command.push(node, bin, start.openPath ?? start.root);
   if (waitToken) command.push(`--wait-token=${waitToken}`);
   if (start.background === "solid") command.push("--solid");
   if (start.heading) command.push(`--heading=${start.heading}`);

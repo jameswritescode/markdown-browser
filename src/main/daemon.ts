@@ -20,6 +20,7 @@ import { publishPane } from "./publish.ts";
 
 /** The daemon quits when it has had no pane for this time. */
 const IDLE_MS = 15_000;
+const QUIT_AFTER_SIGNAL_MS = 250;
 /** How often the daemon asks each page for its snapshot. */
 const SNAPSHOT_MS = 1_000;
 /** This file is dist/main/main.js. */
@@ -55,6 +56,10 @@ export async function runDaemon(path: string): Promise<void> {
     for (const move of movers) move();
     if (panes === 0) quit();
   };
+  // pixel stops every root on SIGTERM and SIGHUP, and each pane CLI gets "closed". Quit soon
+  // after, when those messages went out, so that the pane CLIs do not take it for a crash.
+  for (const signal of ["SIGTERM", "SIGHUP"] as const)
+    process.on(signal, () => setTimeout(quit, QUIT_AFTER_SIGNAL_MS));
   const waitIdle = () => {
     clearTimeout(idle);
     idle = setTimeout(() => panes === 0 && quit(), IDLE_MS);

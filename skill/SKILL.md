@@ -125,5 +125,8 @@ flowchart LR
   themselves.
 - `did not start in it`: the new pane opened, but mdb did not start in it. Ask the user what
   the new pane shows.
+- `the mdb daemon stopped`: one background process shows all mdb panes. Its log is
+  `~/.local/state/mdb/daemon.log`. Do not stop this process yourself: it shows the panes of
+  other sessions too.
 
 Run `mdb --help` for the full list of options.

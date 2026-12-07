@@ -47,7 +47,7 @@ Run `pnpm smoke` too when you change the main process, the CLI, or the build.
 
 - **Write the test first.** For logic, write a unit test. For page behavior, write a page test in `test/page/`. Run it, and see it fail for the correct reason before you change the code. [docs/testing.md](docs/testing.md) tells you how.
 - **Look at the page.** After a page change, look at the screenshots in `build/page/`. An `expect` value does not show if the page looks wrong.
-- **Check terminal behavior live.** The page tests do not use the terminal. For panes, the control socket, terminal keys, and the right-click menu, test by hand with `node bin/mdb.js`. An mdb that is already open runs its old code. Close only the panes that you opened.
+- **Check terminal behavior live.** The page tests do not use the terminal. For panes, the control socket, terminal keys, and the right-click menu, test by hand with `node bin/mdb.js`. After `pnpm build`, the next `mdb` command moves the open panes to the new build. Close only the panes that you opened, and do not stop the mdb daemon: it shows the panes of other sessions too.
 - **Keep the layers apart.**
   - `src/core` has no Electron and no DOM imports. The CLI and the main process both use it.
   - `src/page` has no Node access. It uses only the `window.mdb` bridge (`MdbBridge` in `src/shared/types.ts`).

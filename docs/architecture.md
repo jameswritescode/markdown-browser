@@ -44,7 +44,7 @@ flowchart LR
 1. `bin/mdb.js` loads `dist/cli/main.js` and calls `main(argv)`.
 2. `parseArgs` (`src/core/args.ts`) makes a `Launch`. A `Launch` holds the start options (`StartOptions`: the folder, the file, the background, the heading, and the terminal tab), the pane options (`--split`, `--size`, `--new`, `--replace`), and the render options (`Render`: `--fps`, `--frames`, and `--present`). The CLI gives the render options to pixel as `PIXEL_FPS`, `TERMINAL_BROWSER_FRAMES`, and `TERMINAL_BROWSER_PRESENT` (`pixelEnv` in `src/cli/launch.ts`). pixel's native engine reads the terminal-browser names for the frames and present settings. An option that the user does not give takes the default of the host (see **Hosts**). If the host has no default, the option is null, and pixel chooses.
 3. `chooseAction` (`src/cli/launch.ts`) chooses one of three actions:
-   - **here**: stdout is a terminal and there is no `--split`. The CLI starts pixel with the package folder and the start options as JSON. pixel starts Electron with `dist/main/main.js`.
+   - **here**: stdout is a terminal and there is no `--split`. The CLI sends the start options to the mdb daemon, which shows mdb in this pane. Read [The daemon](#the-daemon). With `MDB_DAEMON=0`, the CLI starts pixel with the package folder and the start options as JSON, and pixel starts Electron with `dist/main/main.js`.
    - **reuse**: a running mdb shows the same terminal tab, and there is no `--new`. The CLI sends the file, the folder, or the stdin document to that mdb. Read [Panes and the control socket](#panes-and-the-control-socket).
    - **split**: in all other cases, the CLI asks the terminal for a new pane. The new pane runs `mdb` with the same options and a hidden `--tab` argument. If stdout is not a terminal (an agent's shell), the CLI acts as if you gave `--split right`.
 4. In the main process, `src/main/main.tsx` reads the start options and calls `openPane` (`src/main/pane.tsx`). `openPane` makes the pixel root, and shows the page in one transparent `WebView`. Then `main.tsx` starts the control socket when the page is ready.
@@ -199,12 +199,12 @@ The build also copies `index.html` and `style.css` to `dist/page/`. It also writ
 
 Electron keeps its caches in a user data folder. Electron processes that use one folder at the same time share one disk cache, and that can crash them. Thus each Electron of mdb claims its own folder (`claimProfile` in `src/core/profile.ts`): `~/Library/Application Support/jamesnewton-mdb`, then `jamesnewton-mdb-2`, and so on. A folder is in use while its `mdb.lock` file has the id of a running process. The CLI claims the folder and gives it to Electron with `--user-data-dir`. When all 32 folders are in use, the CLI uses a new temporary folder.
 
-- **One mdb in a pane**: the CLI runs as long as mdb, so the CLI holds the folder, and releases it when it exits.
+- **One mdb in a pane** (`MDB_DAEMON=0`): the CLI runs as long as mdb, so the CLI holds the folder, and releases it when it exits.
 - **The daemon**: the CLI that starts the daemon gives the folder to the daemon (`handOver`). The daemon releases it when it quits (`releaseProfile`). The folder stays, because Chromium writes to it while it quits. The next Electron that needs a folder uses it again.
 
 ## The daemon
 
-With `MDB_DAEMON=1`, one Electron process (the daemon) shows all the mdb panes of the user. This is a test feature. Without it, each pane starts its own Electron, as before.
+One Electron process (the daemon) shows all the mdb panes of the user. With `MDB_DAEMON=0`, each pane starts its own Electron, as before mdb 0.3. `splitCommand` gives `MDB_DAEMON=0` to a new pane, because the terminal starts the new pane with its own environment.
 
 - **Pane CLI**: the `mdb` process in the pane does the same work as before up to `host.ready()`. Then it connects to `~/.local/state/mdb/daemon.sock` (`src/core/daemon.ts`), or starts the daemon if no daemon answers. It sends `open-pane` with its terminal device, its folder, its environment, the start options, and the frame cap. It stays connected while the pane is open, and exits with the code in the `closed` message.
 - **Start**: the pixel command needs a terminal, and the daemon has none. Thus the CLI starts pixel's Electron with pixel's `bootstrap.js` and `dist/main/main.js`, as the pixel command does. The start options are `{"daemon": <socket>}`. The daemon writes to `daemon.log` next to the socket. Only one CLI starts the daemon: it takes the lock file `daemon.sock.starting` (`claimStart`). The other CLIs wait for the socket. A lock of a process that stopped, or that is older than 20 seconds, does not block a start. If a second daemon starts all the same, it sees the first on the socket and quits.

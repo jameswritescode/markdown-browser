@@ -129,9 +129,9 @@ The smoke test starts the real `mdb` in a pseudo-terminal for 6 seconds. It repo
 
 - `alive after 6s`: mdb did not stop.
 - `kitty graphics sent`: mdb sent images to the terminal.
-- `log errors`: the number of errors in the pixel log (`~/.local/state/pixel/logs/`).
+- `log errors`: the number of errors in the logs of mdb: the daemon log, and the pixel log.
 
-All three must be good. The smoke test does not show the page. Use the page tests for that.
+All three must be good. The smoke test uses its own state folder, `build/smoke/state`. Thus it starts its own daemon, and never uses a daemon that shows your panes. It stops its daemon at the end. Run `MDB_DAEMON=0 pnpm smoke` to test mdb with its own Electron. The smoke test does not show the page. Use the page tests for that.
 
 The smoke test removes the `REX_`, `HERDR_`, and `TERM_PROGRAM` variables. Thus, in Rex, mdb does not wait for a Rex pane size in the pseudo-terminal. In herdr, pixel sends the frames to the pseudo-terminal, not to the herdr pane.
 
@@ -152,9 +152,9 @@ node bin/mdb.js - </dev/null                 # mdb: stdin is empty
 
 To check a pipe into mdb in the current pane, run `printf '# Hi\n' | node bin/mdb.js` in a shell pane, and make sure that the keys work. `cmux send-key` does not reach mdb. To quit mdb from a script, send the raw byte: `cmux send --surface <surface> $'\x03'`.
 
-To check the daemon, give `MDB_DAEMON=1` to two or more panes. A new pane from `--split` does not get the variable. Thus open the panes with the terminal, for example `rex split -- env MDB_DAEMON=1 node bin/mdb.js docs/showcase.md`. Then make sure that one Electron shows all the panes (`pgrep -fl daemon.sock`), that `ctrl+q` closes only its own pane, that the daemon quits about 15 seconds after the last pane closes, that the panes come back with their tabs after `kill -9` of the daemon, and that an upgrade moves the panes. To check an upgrade, run `pnpm build` (or `touch dist/main/main.js`), and then open one more pane with `MDB_DAEMON=1`. The daemon writes to `~/.local/state/mdb/daemon.log`.
+To check the daemon, open two or more panes. Then make sure that one Electron shows all the panes (`pgrep -fl daemon.sock`), that `ctrl+q` closes only its own pane, that the daemon quits about 15 seconds after the last pane closes, that the panes come back with their tabs after `kill -9` of the daemon, and that an upgrade moves the panes. To check an upgrade, run `pnpm build` (or `touch dist/main/main.js`), and then open one more pane. Do not stop the daemon with `kill` if it shows panes that you did not open: use a separate state folder (`XDG_STATE_HOME`) for such tests. The daemon writes to `~/.local/state/mdb/daemon.log`.
 
-Run `pnpm build` before these commands. An mdb that is already open uses its old code. Quit it with `ctrl+q`, or open a new pane with `--new`.
+Run `pnpm build` before these commands. The daemon moves the open panes to your new build when the next `mdb` command runs. With `MDB_DAEMON=0`, an mdb that is already open uses its old code: quit it with `ctrl+q`, or open a new pane with `--new`.
 
 In cmux, an agent can find and close the test pane:
 
@@ -181,18 +181,18 @@ Do not close panes that you did not open.
 
 ### Find the mdb that you opened
 
-Other mdb processes can run on the computer, for example in a different Rex session or a different cmux workspace. Each mdb writes a record in `~/.local/state/mdb/instances/` (or in `$XDG_STATE_HOME/mdb/instances/`). The record gives the `pid` of mdb and its `tab`. The newest record is not always your mdb. Thus, do not use the newest record. Do these steps:
+Other mdb processes can run on the computer, for example in a different Rex session or a different cmux workspace. Each mdb writes a record in `~/.local/state/mdb/instances/` (or in `$XDG_STATE_HOME/mdb/instances/`). The record gives the `pid` of mdb and its `tab`. All the panes of the daemon have the `pid` of the daemon, and their records are `<pid>-<n>.json`. The newest record is not always your mdb. Thus, do not use the newest record. Do these steps:
 
 1. Before you open the pane, list the records.
 2. Open the pane.
-3. List the records again. Find the record that has a new `pid` and the `tab` of your pane.
+3. List the records again. Find the new record that has the `tab` of your pane.
 
 ```sh
 dir="${XDG_STATE_HOME:-$HOME/.local/state}/mdb/instances"
 ls "$dir"/*.json                       # before
 node bin/mdb.js docs/showcase.md --split right --new
 ls "$dir"/*.json                       # after: find the new file
-cat "$dir"/<pid>.json                  # make sure that "tab" is your tab
+cat "$dir"/<new record>.json           # make sure that "tab" is your tab
 ```
 
 The `tab` is different in each terminal:

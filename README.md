@@ -14,6 +14,7 @@ Use mdb to find and read the markdown files in a folder. mdb is similar to [glow
 - Documents show changes to their files immediately.
 - Markdown from stdin, with no file.
 - Coding agents can show you documents in a pane next to the conversation.
+- One background process shows all your mdb panes. After an upgrade, open panes move to the new version and keep their tabs.
 
 ## Requirements
 

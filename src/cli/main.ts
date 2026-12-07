@@ -72,6 +72,9 @@ shows the document, mdb goes to that tab. A folder opens its file list in a new 
 MDB_FPS, MDB_FRAMES, and MDB_PRESENT set --fps, --frames, and --present. In Rex, the
 default fps is 60.
 
+One background process (the mdb daemon) shows all mdb panes. MDB_DAEMON=0 gives this
+pane its own process.
+
 mdb skill install    install the mdb skill for Claude Code and Codex
 `;
 
@@ -176,7 +179,7 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
   let stopped: () => boolean;
   let exited: Promise<number>;
   let stop: () => void;
-  if (process.env.MDB_DAEMON === "1") {
+  if (process.env.MDB_DAEMON !== "0") {
     const tty = device ?? stdinTty();
     if (!tty) return fail("mdb: no terminal to show mdb in");
     const strings = Object.fromEntries(
