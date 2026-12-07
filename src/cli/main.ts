@@ -12,7 +12,7 @@ import {
   type Terminal,
 } from "@zenbu-labs/pixel/terminal";
 import { parseArgs } from "../core/args.ts";
-import { type StdinContent, sendControl } from "../core/control.ts";
+import { type OpenMessage, type StdinContent, sendControl, serveControl } from "../core/control.ts";
 import {
   buildStamp,
   claimStart,
@@ -25,7 +25,12 @@ import {
   send,
 } from "../core/daemon.ts";
 import { claimProfile, profileBase } from "../core/profile.ts";
-import { type InstanceInfo, listInstances } from "../core/registry.ts";
+import {
+  type InstanceInfo,
+  instanceSocket,
+  instancesDir,
+  listInstances,
+} from "../core/registry.ts";
 import { stdinKey } from "../core/stdin.ts";
 import { listWaiting, longWait, markWaiting } from "../core/waiting.ts";
 import type { Direction, Launch, PaneSnapshot } from "../shared/types.ts";
@@ -33,6 +38,7 @@ import {
   chooseAction,
   headingWarning,
   isGone,
+  panesToUse,
   pixelEnv,
   reuseLine,
   splitCommand,
@@ -135,9 +141,14 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (!from) return fail(`mdb: could not find which ${terminal.name} pane you are in`);
 
-  const action = chooseAction(launch, { tty, tab: from.tab, instances: listInstances() });
+  let action = chooseAction(launch, { tty, tab: from.tab, instances: panes() });
   if (action.kind === "reuse") {
-    const done = await reuse(action.instance, launch, content);
+    let done = await reuse(action.instance, launch, content);
+    // A waiting pane can start, and close its queue, between the list and the send.
+    if (done === null) {
+      action = chooseAction(launch, { tty, tab: from.tab, instances: panes() });
+      if (action.kind === "reuse") done = await reuse(action.instance, launch, content);
+    }
     if (done !== null) return done;
   }
   const direction: Direction =
@@ -163,18 +174,31 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
     }
     env.PIXEL_TTY = device;
   }
+  // Until the pane starts, a later mdb command in this tab gives its documents to this CLI.
+  const paneId = String(process.pid);
+  const queue = await queueDocuments(paneId);
   // The CLI that opened this pane ignores a short wait.
-  const waiting = markWaiting({ tab: launch.start.tab, token: launch.start.waitToken });
+  const waiting = markWaiting({
+    tab: launch.start.tab,
+    token: launch.start.waitToken,
+    ...(queue && { socket: queue.socket }),
+  });
+  const stopWaiting = () => {
+    waiting.withdraw();
+    queue?.close();
+  };
   try {
     await host.ready();
-  } finally {
-    waiting.withdraw();
+  } catch (error) {
+    stopWaiting();
+    throw error;
   }
+  waiting.ready();
   const token = content ? randomUUID() : null;
   const tab = launch.start.tab ?? (await host.tab());
   const start = content
-    ? { ...launch.start, tab, openPath: null, waitToken: token }
-    : { ...launch.start, tab };
+    ? { ...launch.start, tab, openPath: null, waitToken: token, paneId }
+    : { ...launch.start, tab, paneId };
 
   let stopped: () => boolean;
   let exited: Promise<number>;
@@ -193,7 +217,10 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
       fps: render.fps,
       build: buildStamp(PACKAGE_ROOT),
     });
-    if (typeof pane === "number") return pane;
+    if (typeof pane === "number") {
+      stopWaiting();
+      return pane;
+    }
     ({ stopped, exited, stop } = pane);
   } else {
     // This process runs as long as mdb, so it holds the folder for mdb.
@@ -212,6 +239,7 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
     stopped = () => child.exitCode !== null;
     stop = () => child.kill("SIGTERM");
   }
+  void deliverQueued(paneId, queue, stopWaiting, stopped);
   if (!content || !token) return exited;
   // Say why only after pixel gives the terminal back.
   const sent = await sendWhenStarted(token, launch, content, stopped);
@@ -222,6 +250,49 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
 }
 
 const pixelDir = () => dirname(dirname(require.resolve("@zenbu-labs/pixel")));
+
+interface Queue {
+  socket: string;
+  messages: OpenMessage[];
+  close(): void;
+}
+
+/** A control socket that keeps the documents for a pane that has not started. */
+async function queueDocuments(paneId: string): Promise<Queue | null> {
+  const socket = join(instancesDir(), `${paneId}.queue.sock`);
+  const messages: OpenMessage[] = [];
+  try {
+    const server = await serveControl(socket, async (message) => {
+      messages.push(message);
+      return { ok: true, heading: null, result: "queued" };
+    });
+    return { socket, messages, close: () => server.close() };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Waits until the pane is registered, and stops the wait then: a later mdb command finds the
+ * pane itself. Then gives the pane the documents that came while it waited, in order.
+ */
+async function deliverQueued(
+  paneId: string,
+  queue: Queue | null,
+  stopWaiting: () => void,
+  stopped: () => boolean,
+): Promise<void> {
+  const socket = instanceSocket(process.env, paneId);
+  while (!stopped() && !listInstances().some((instance) => instance.socket === socket))
+    await sleep(100);
+  stopWaiting();
+  if (stopped()) return;
+  for (const message of queue?.messages ?? []) {
+    try {
+      await sendControl(socket, message);
+    } catch {}
+  }
+}
 
 function pixelBin(): string {
   const pixelPackage = JSON.parse(readFileSync(join(pixelDir(), "package.json"), "utf8")) as {
@@ -517,6 +588,11 @@ async function openSplit(
   return fail(
     `mdb: opened a ${direction} pane, but mdb did not start in it within ${REGISTER_TIMEOUT_MS / 1000}s`,
   );
+}
+
+/** The panes that can take a document, newest first. */
+function panes(): InstanceInfo[] {
+  return panesToUse(listInstances(), listWaiting());
 }
 
 function skillCommand(args: string[]): number {

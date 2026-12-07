@@ -37,3 +37,18 @@ test("waiting records of dead processes are removed", () => {
   expect(listWaiting(env)).toEqual([]);
   expect(existsSync(dead)).toBe(false);
 });
+
+test("a waiting mdb can give a socket that takes documents for it until it starts", () => {
+  const mark = markWaiting({ tab: "w:1", token: null, socket: "/s/q.sock" }, env);
+  expect(listWaiting(env)[0]).toMatchObject({ tab: "w:1", socket: "/s/q.sock" });
+  mark.withdraw();
+});
+
+test("a pane that is ready, but not registered yet, is not a long wait", () => {
+  const mark = markWaiting({ tab: "w:1", token: null, socket: "/s/q.sock" }, env);
+  mark.ready();
+  const [info] = listWaiting(env);
+  expect(info).toMatchObject({ ready: true, socket: "/s/q.sock" });
+  expect(longWait(info!, info!.since + 10_000)).toBe(false);
+  mark.withdraw();
+});

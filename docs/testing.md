@@ -181,7 +181,7 @@ Do not close panes that you did not open.
 
 ### Find the mdb that you opened
 
-Other mdb processes can run on the computer, for example in a different Rex session or a different cmux workspace. Each mdb writes a record in `~/.local/state/mdb/instances/` (or in `$XDG_STATE_HOME/mdb/instances/`). The record gives the `pid` of mdb and its `tab`. All the panes of the daemon have the `pid` of the daemon, and their records are `<pid>-<n>.json`. The newest record is not always your mdb. Thus, do not use the newest record. Do these steps:
+Other mdb processes can run on the computer, for example in a different Rex session or a different cmux workspace. Each mdb writes a record in `~/.local/state/mdb/instances/` (or in `$XDG_STATE_HOME/mdb/instances/`). The record gives the `pid` of mdb and its `tab`. The `pid` is the process of the Electron. All the panes of the daemon have the `pid` of the daemon. The name of the record is the process id of the `mdb` command in the pane. The newest record is not always your mdb. Thus, do not use the newest record. Do these steps:
 
 1. Before you open the pane, list the records.
 2. Open the pane.

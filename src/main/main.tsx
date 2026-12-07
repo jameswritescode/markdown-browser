@@ -11,7 +11,7 @@ else {
   let withdraw: (() => void) | null = null;
   openPane(options, {
     ready(pane) {
-      withdraw ??= publishPane(pane, options);
+      withdraw ??= publishPane(pane, options, options.paneId);
     },
   });
   process.on("exit", () => withdraw?.());

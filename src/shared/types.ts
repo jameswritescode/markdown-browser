@@ -56,6 +56,11 @@ export interface StartOptions {
   tab: string | null;
   /** Set when a CLI starts this mdb and then sends it a stdin document over the socket. */
   waitToken: string | null;
+  /**
+   * Names the registry record and the control socket of the pane. The pane CLI sets it, so that
+   * it can find its pane, and give the pane the documents that came while it waited.
+   */
+  paneId?: string;
   /** The tabs to show again, after the daemon stopped. The page then ignores the start document. */
   snapshot?: PaneSnapshot;
 }

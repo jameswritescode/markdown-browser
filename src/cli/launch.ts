@@ -1,4 +1,5 @@
 import { type InstanceInfo, PROTOCOL } from "../core/registry.ts";
+import type { WaitingInfo } from "../core/waiting.ts";
 import type { Direction, Launch, Render } from "../shared/types.ts";
 
 export type Action =
@@ -79,7 +80,31 @@ export function wantsSkill(argv: string[]): boolean {
 }
 
 /** The line the CLI prints after a reused mdb pane answers. */
+/**
+ * The panes that can take a document: the running ones, and the new ones that wait to start and
+ * take documents for later. Newest first, so a document goes to the newest pane of a tab.
+ */
+export function panesToUse(instances: InstanceInfo[], waiting: WaitingInfo[]): InstanceInfo[] {
+  const later = waiting.flatMap((info): InstanceInfo[] =>
+    info.socket
+      ? [
+          {
+            pid: info.pid,
+            socket: info.socket,
+            tab: info.tab,
+            token: info.token,
+            protocol: PROTOCOL,
+            startedAt: info.since,
+          },
+        ]
+      : [],
+  );
+  return [...instances, ...later].sort((a, b) => b.startedAt - a.startedAt);
+}
+
 export function reuseLine(result: unknown, shown: string): string {
+  if (result === "queued")
+    return `mdb: will open ${shown} in the new mdb pane when the terminal shows it`;
   if (result === "tab") return `mdb: opened ${shown} in a tab in the mdb pane`;
   if (result === "switched") return `mdb: switched to ${shown} in the mdb pane`;
   if (result === "updated") return `mdb: updated ${shown} in the mdb pane`;

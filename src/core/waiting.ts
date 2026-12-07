@@ -11,6 +11,10 @@ export interface WaitingInfo {
   tab: string | null;
   token: string | null;
   since: number;
+  /** A control socket that takes documents for the pane until it starts. */
+  socket?: string;
+  /** The pane is ready, and mdb starts in it now. The record stays until mdb registers. */
+  ready?: boolean;
 }
 
 // Not ".json": an older mdb lists every ".json" file as an instance.
@@ -19,15 +23,30 @@ const WAITING = ".waiting";
 const LONG_WAIT_MS = 2_000;
 
 export function markWaiting(
-  { tab, token }: { tab: string | null; token: string | null },
+  { tab, token, socket }: { tab: string | null; token: string | null; socket?: string },
   env: NodeJS.ProcessEnv = process.env,
-): { withdraw(): void } {
+): { withdraw(): void; ready(): void } {
   const dir = instancesDir(env);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${process.pid}${WAITING}`);
-  const info: WaitingInfo = { pid: process.pid, tab, token, since: Date.now() };
+  const info: WaitingInfo = {
+    pid: process.pid,
+    tab,
+    token,
+    since: Date.now(),
+    ...(socket && { socket }),
+  };
   writeFileSync(file, JSON.stringify(info));
-  return { withdraw: () => rmSync(file, { force: true }) };
+  let withdrawn = false;
+  return {
+    withdraw: () => {
+      withdrawn = true;
+      rmSync(file, { force: true });
+    },
+    ready: () => {
+      if (!withdrawn) writeFileSync(file, JSON.stringify({ ...info, ready: true }));
+    },
+  };
 }
 
 export function listWaiting(env: NodeJS.ProcessEnv = process.env): WaitingInfo[] {
@@ -36,5 +55,5 @@ export function listWaiting(env: NodeJS.ProcessEnv = process.env): WaitingInfo[]
 
 /** True when the mdb has waited long enough that the CLI should say so. */
 export function longWait(info: WaitingInfo, now: number = Date.now()): boolean {
-  return now - info.since > LONG_WAIT_MS;
+  return !info.ready && now - info.since > LONG_WAIT_MS;
 }

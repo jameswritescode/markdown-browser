@@ -4,6 +4,7 @@ import {
   pixelEnv,
   isGone,
   headingWarning,
+  panesToUse,
   reuseLine,
   splitCommand,
   wantsHelp,
@@ -161,6 +162,9 @@ test("the reuse line says what the mdb pane did", () => {
   expect(reuseLine("updated", "Work summary")).toBe("mdb: updated Work summary in the mdb pane");
   // An mdb from before tabs replies without a result: it replaced the document.
   expect(reuseLine(undefined, "a.md")).toBe("mdb: showing a.md in the mdb pane");
+  expect(reuseLine("queued", "a.md")).toBe(
+    "mdb: will open a.md in the new mdb pane when the terminal shows it",
+  );
 });
 
 test("an mdb from before folder and stdin tabs gets a new pane for them, not a file", () => {
@@ -209,4 +213,18 @@ test("--fps, --frames, and --present take a value, so help after them is a value
   expect(wantsHelp(["--fps", "-h"])).toBe(false);
   expect(wantsHelp(["--frames", "-h"])).toBe(false);
   expect(wantsHelp(["--present", "-h"])).toBe(false);
+});
+
+test("a new pane that waits to start takes the documents of its tab, as the newest pane", () => {
+  const waiting = [
+    { pid: 7, tab: "t", token: null, since: 50, socket: "/s/7.queue.sock" },
+    // A waiting mdb from before this change has no socket, and cannot take documents.
+    { pid: 8, tab: "t", token: null, since: 60 },
+  ];
+  const panes = panesToUse([instance(1, "t"), instance(90, "u")], waiting);
+  expect(panes.map((pane) => pane.socket)).toEqual(["/s/90.sock", "/s/7.queue.sock", "/s/1.sock"]);
+  expect(chooseAction(launch(), { tty: false, tab: "t", instances: panes })).toEqual({
+    kind: "reuse",
+    instance: expect.objectContaining({ socket: "/s/7.queue.sock" }),
+  });
 });

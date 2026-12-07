@@ -68,7 +68,7 @@ export async function runDaemon(path: string): Promise<void> {
   const open = (socket: Socket, message: OpenPane) => {
     panes++;
     clearTimeout(idle);
-    const id = `${process.pid}-${++count}`;
+    const id = message.start.paneId ?? `${process.pid}-${++count}`;
     let withdraw: (() => void) | null = null;
     let snapshots: ReturnType<typeof setInterval> | undefined;
     let closed = false;
