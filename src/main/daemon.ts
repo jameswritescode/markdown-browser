@@ -1,6 +1,16 @@
 import type { Server, Socket } from "node:net";
 import { app, type WebContents } from "@zenbu-labs/pixel/electron";
-import { DAEMON_PROTOCOL, listenDaemon, type OpenPane, onMessages, send } from "../core/daemon.ts";
+import { join } from "node:path";
+import {
+  buildStamp,
+  DAEMON_PROTOCOL,
+  type DaemonMessage,
+  listenDaemon,
+  type OpenPane,
+  onMessages,
+  send,
+  takesOver,
+} from "../core/daemon.ts";
 import { releaseProfile } from "../core/profile.ts";
 import { isStdinKey } from "../shared/stdin-key.ts";
 import type { PaneSnapshot } from "../shared/types.ts";
@@ -12,6 +22,8 @@ import { publishPane } from "./publish.ts";
 const IDLE_MS = 15_000;
 /** How often the daemon asks each page for its snapshot. */
 const SNAPSHOT_MS = 1_000;
+/** This file is dist/main/main.js. */
+const BUILD = buildStamp(join(__dirname, "..", ".."));
 
 /**
  * One Electron process for all the mdb panes of the user. Each pane CLI connects, sends
@@ -26,11 +38,22 @@ export async function runDaemon(path: string): Promise<void> {
   let count = 0;
   let idle: ReturnType<typeof setTimeout> | undefined;
   let server: Server | null = null;
+  /** True after a newer build took over: the daemon takes no new panes, and quits. */
+  let leaving = false;
+  const movers = new Set<() => void>();
 
   const quit = () => {
     server?.close();
     releaseProfile(app.getPath("userData"));
     app.exit(0);
+  };
+  /** Gives all panes to a newer daemon: each pane CLI connects again with its snapshot. */
+  const handOver = () => {
+    if (leaving) return;
+    leaving = true;
+    server?.close();
+    for (const move of movers) move();
+    if (panes === 0) quit();
   };
   const waitIdle = () => {
     clearTimeout(idle);
@@ -44,14 +67,20 @@ export async function runDaemon(path: string): Promise<void> {
     let withdraw: (() => void) | null = null;
     let snapshots: ReturnType<typeof setInterval> | undefined;
     let closed = false;
-    const end = (reply: Parameters<typeof send>[1]) => {
+    let moving = false;
+    let move = () => {};
+    const end = (reply: DaemonMessage) => {
       if (closed) return;
       closed = true;
       clearInterval(snapshots);
+      movers.delete(move);
       withdraw?.();
       send(socket, reply);
       socket.end();
-      if (--panes === 0) waitIdle();
+      if (--panes === 0) {
+        if (leaving) quit();
+        else waitIdle();
+      }
     };
     try {
       const pane = openPane(message.start, {
@@ -72,10 +101,22 @@ export async function runDaemon(path: string): Promise<void> {
             });
           }, SNAPSHOT_MS);
         },
-        exit: (code) => end({ type: "closed", code }),
+        exit: (code) => end(moving ? { type: "move" } : { type: "closed", code }),
       });
       // The pane CLI stopped, for example because the user closed the pane.
       socket.on("close", () => !closed && pane.stop());
+      // The pane CLI gets "move", not "closed", and connects again.
+      move = () => {
+        moving = true;
+        try {
+          pane.stop();
+        } catch (error) {
+          process.stderr.write(`mdb: could not stop a pane for the move: ${String(error)}\n`);
+          end({ type: "move" });
+        }
+      };
+      movers.add(move);
+      send(socket, { type: "opened" });
     } catch (error) {
       end({ type: "error", message: error instanceof Error ? error.message : String(error) });
     }
@@ -86,7 +127,15 @@ export async function runDaemon(path: string): Promise<void> {
       const stop = onMessages(socket, (message) => {
         if (message.type !== "open-pane") return;
         stop();
-        if (message.protocol !== DAEMON_PROTOCOL) {
+        const newer = takesOver(BUILD, message.build);
+        if (leaving || newer) {
+          send(socket, { type: "move" });
+          socket.end();
+          if (newer) handOver();
+          return;
+        }
+        // A pane CLI of an older build can connect after an upgrade.
+        if (message.protocol > DAEMON_PROTOCOL) {
           send(socket, {
             type: "error",
             message: `the mdb daemon speaks protocol ${DAEMON_PROTOCOL}, not ${message.protocol}`,

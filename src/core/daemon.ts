@@ -18,15 +18,42 @@ export interface OpenPane {
   env: Record<string, string>;
   start: StartOptions;
   fps: number | null;
+  /** The build stamp of the CLI. A daemon of an older build gives its panes to a new daemon. */
+  build: number;
 }
 
 export type DaemonMessage =
   | OpenPane
   /** The pane stopped, for example after ctrl+q. The pane CLI exits with the code. */
   | { type: "closed"; code: number }
+  /** The daemon shows the pane. */
+  | { type: "opened" }
+  /**
+   * The daemon quits, because a newer build takes over. Connect again: a CLI whose pane was not
+   * open yet starts the new daemon, and the others wait for it.
+   */
+  | { type: "move" }
   /** The tabs of the pane changed. The pane CLI keeps the last snapshot, for a crash. */
   | { type: "snapshot"; snapshot: PaneSnapshot }
   | { type: "error"; message: string };
+
+/** The build of the mdb in `packageRoot`: the time of its main bundle, or 0 when it is missing. */
+export function buildStamp(packageRoot: string): number {
+  try {
+    return statSync(join(packageRoot, "dist", "main", "main.js")).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * True when a daemon of build `own` gives its panes to the build of a CLI. Only a newer build
+ * takes over. Thus two copies of mdb, for example a global one and a development one, do not
+ * take the panes from each other again and again.
+ */
+export function takesOver(own: number, theirs: number): boolean {
+  return theirs > own;
+}
 
 export function daemonSocket(env: NodeJS.ProcessEnv = process.env): string {
   return join(dirname(instancesDir(env)), "daemon.sock");
@@ -99,9 +126,13 @@ export function onMessages(socket: Socket, handle: (message: DaemonMessage) => v
     for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
       const line = buffer.slice(0, end);
       buffer = buffer.slice(end + 1);
+      let message: DaemonMessage;
       try {
-        handle(JSON.parse(line) as DaemonMessage);
-      } catch {}
+        message = JSON.parse(line) as DaemonMessage;
+      } catch {
+        continue;
+      }
+      handle(message);
     }
   };
   socket.on("data", read);
@@ -123,25 +154,34 @@ export function connectDaemon(path: string): Promise<Socket | null> {
 
 /**
  * Listens on the daemon socket. Fails with "already running" when a daemon answers on it. A socket
- * file with no daemon is left from a daemon that stopped, and is replaced.
+ * file with no daemon is left from a daemon that stopped, and is replaced. The file is removed
+ * only after a listen fails, so that a daemon that starts at the same time keeps its socket.
  */
 export async function listenDaemon(
   path: string,
   onConnection: (socket: Socket) => void,
 ): Promise<Server> {
+  mkdirSync(dirname(path), { recursive: true });
+  const listen = () => {
+    const server = createServer((socket) => {
+      socket.on("error", () => {});
+      onConnection(socket);
+    });
+    return new Promise<Server>((done, fail) => {
+      server.once("error", fail);
+      server.listen(path, () => done(server));
+    });
+  };
+  try {
+    return await listen();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+  }
   const running = await connectDaemon(path);
   if (running) {
     running.destroy();
     throw new Error(`an mdb daemon is already running on ${path}`);
   }
-  mkdirSync(dirname(path), { recursive: true });
   rmSync(path, { force: true });
-  const server = createServer((socket) => {
-    socket.on("error", () => {});
-    onConnection(socket);
-  });
-  return new Promise((done, fail) => {
-    server.once("error", fail);
-    server.listen(path, () => done(server));
-  });
+  return listen();
 }

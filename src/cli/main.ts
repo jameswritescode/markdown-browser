@@ -14,6 +14,7 @@ import {
 import { parseArgs } from "../core/args.ts";
 import { type StdinContent, sendControl } from "../core/control.ts";
 import {
+  buildStamp,
   claimStart,
   connectDaemon,
   DAEMON_PROTOCOL,
@@ -187,6 +188,7 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
       env: strings,
       start,
       fps: render.fps,
+      build: buildStamp(PACKAGE_ROOT),
     });
     if (typeof pane === "number") return pane;
     ({ stopped, exited, stop } = pane);
@@ -237,9 +239,12 @@ async function openInDaemon(
   const first = await connectOrStart(path);
   if (!first) return fail(`mdb: the mdb daemon did not start within ${DAEMON_START_MS / 1000}s`);
   const restarts = new Restarts(3, 60_000);
+  const moves = new Restarts(5, 60_000);
   let snapshot: PaneSnapshot | null = null;
   let finished = false;
   let stopping = false;
+  // A daemon showed the pane. Then a move comes from an upgrade by a different CLI.
+  let opened = false;
   let current = first;
   const exited = new Promise<number>((done) => {
     const finish = (code: number) => {
@@ -248,16 +253,30 @@ async function openInDaemon(
     };
     const attach = (socket: Socket) => {
       current = socket;
+      let moved = false;
       onMessages(socket, (message) => {
         if (message.type === "closed") finish(message.code);
         else if (message.type === "error") finish(fail(`mdb: ${message.message}`));
         else if (message.type === "snapshot") snapshot = message.snapshot;
+        else if (message.type === "opened") opened = true;
+        else if (message.type === "move") moved = true;
       });
       socket.on("close", async () => {
         if (finished) return;
         if (stopping) return finish(1);
-        if (!restarts.allow()) return finish(fail("mdb: the mdb daemon stopped 3 times in 60s"));
-        const next = await connectOrStart(path);
+        let next: Socket | null;
+        if (moved) {
+          if (!moves.allow()) return finish(fail("mdb: the mdb daemon moved 5 times in 60s"));
+          // The daemon of an older build quits. The CLI that asked for the upgrade starts the new
+          // daemon. The others wait for it, so that they do not start a daemon of an older build.
+          await sleep(100);
+          next =
+            (opened && (await waitForDaemon(path, DAEMON_START_MS))) ||
+            (await connectOrStart(path));
+        } else {
+          if (!restarts.allow()) return finish(fail("mdb: the mdb daemon stopped 3 times in 60s"));
+          next = await connectOrStart(path);
+        }
         if (!next) return finish(fail("mdb: the mdb daemon stopped, and did not start again"));
         attach(next);
         // The snapshot has the stdin document, so the page must not wait for it again.
@@ -276,6 +295,17 @@ async function openInDaemon(
       current.destroy();
     },
   };
+}
+
+/** Connects to the daemon when it answers, within `ms`. */
+async function waitForDaemon(path: string, ms: number): Promise<Socket | null> {
+  const deadline = Date.now() + ms;
+  let socket = await connectDaemon(path);
+  while (!socket && Date.now() < deadline) {
+    await sleep(100);
+    socket = await connectDaemon(path);
+  }
+  return socket;
 }
 
 /** Connects to the daemon. Only one CLI starts it; the others wait for its socket. */

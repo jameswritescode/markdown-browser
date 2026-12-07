@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import {
+  buildStamp,
   claimStart,
   connectDaemon,
   daemonSocket,
@@ -13,6 +14,7 @@ import {
   onMessages,
   Restarts,
   send,
+  takesOver,
 } from "../src/core/daemon.ts";
 
 let state: string;
@@ -94,4 +96,18 @@ test("a pane CLI starts the daemon again after a crash, but not after 3 crashes 
   expect([0, 10_000, 20_000].map((at) => restarts.allow(at))).toEqual([true, true, true]);
   expect(restarts.allow(30_000)).toBe(false);
   expect(restarts.allow(61_000)).toBe(true);
+});
+
+test("the build stamp is the time of the main bundle; only a newer build takes over", () => {
+  const pkg = join(state, "pkg");
+  mkdirSync(join(pkg, "dist", "main"), { recursive: true });
+  writeFileSync(join(pkg, "dist", "main", "main.js"), "");
+  utimesSync(join(pkg, "dist", "main", "main.js"), new Date(5_000), new Date(5_000));
+  expect(buildStamp(pkg)).toBe(5_000);
+  expect(buildStamp(join(state, "missing"))).toBe(0);
+  expect([takesOver(5_000, 6_000), takesOver(6_000, 5_000), takesOver(5_000, 5_000)]).toEqual([
+    true,
+    false,
+    false,
+  ]);
 });
