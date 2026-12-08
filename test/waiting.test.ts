@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { instancesDir, listInstances } from "../src/core/registry.ts";
-import { listWaiting, longWait, markWaiting } from "../src/core/waiting.ts";
+import { listWaiting, longWait, markWaiting, stillWaits } from "../src/core/waiting.ts";
 
 let state: string;
 let env: NodeJS.ProcessEnv;
@@ -51,4 +51,10 @@ test("a pane that is ready, but not registered yet, is not a long wait", () => {
   expect(info).toMatchObject({ ready: true, socket: "/s/q.sock" });
   expect(longWait(info!, info!.since + 10_000)).toBe(false);
   mark.withdraw();
+});
+
+test("a pane that is ready does not hold back the time limit of the CLI that opened it", () => {
+  const info = { pid: 1, tab: null, token: "t", since: 0 };
+  expect(stillWaits(info)).toBe(true);
+  expect(stillWaits({ ...info, ready: true })).toBe(false);
 });

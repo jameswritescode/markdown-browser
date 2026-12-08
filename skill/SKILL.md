@@ -50,7 +50,9 @@ The command prints what it did: `opened … in a new pane`, `opened … in a tab
 
 If the user does not look at the terminal, a new pane can wait before mdb starts. Then the
 command prints `opened … in a new pane (…); mdb starts when the terminal shows the pane`. This
-is not an error. With stdin, the command waits until mdb starts.
+is not an error. With stdin, the command waits until mdb starts. A later command for the same
+terminal tab prints `will open … in the new mdb pane when the terminal shows it`: the new pane
+keeps the document, and opens it when mdb starts. This is not an error.
 
 A tab shows the title of its document: the frontmatter `title`, else the first `# heading`, else
 the file name. Give each document that you write a clear title, so that the user can tell the

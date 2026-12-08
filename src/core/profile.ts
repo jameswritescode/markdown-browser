@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { takeLockFile } from "./lockfile.ts";
 import { alive } from "./registry.ts";
 
 /** The name that pixel gives the app, from the package name. */
@@ -74,18 +75,5 @@ function holds(lock: string, pid: number): boolean {
 }
 
 function takeLock(lock: string, pid: number): boolean {
-  try {
-    writeFileSync(lock, String(pid), { flag: "wx" });
-    return true;
-  } catch {}
-  const holder = Number(readFileSync(lock, "utf8"));
-  if (holder > 0 && alive(holder)) return false;
-  // The holder stopped. Remove its lock and try once more, so that only one new mdb wins.
-  rmSync(lock, { force: true });
-  try {
-    writeFileSync(lock, String(pid), { flag: "wx" });
-    return true;
-  } catch {
-    return false;
-  }
+  return takeLockFile(lock, pid, (holder) => !(holder > 0 && alive(holder)));
 }

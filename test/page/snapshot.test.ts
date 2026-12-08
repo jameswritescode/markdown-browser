@@ -116,3 +116,28 @@ test("a page that starts with a snapshot shows its tabs, not the start document"
     )
     .toEqual(["mdb usage guide", 2, 1]);
 });
+
+test("a snapshot while a document loads does not give it the scroll of the last document", async () => {
+  page = await openPage({ args: ["test/fixtures/pages/showcase.md"], width: 1000, height: 600 });
+  await page.eval(HELPERS);
+  await page.scroll(1500);
+  // Take snapshots between the history step and the render: microtasks run before the IPC reply.
+  const scrolls = await page.eval<number[]>(`(async () => {
+    const opened = window.mdbRemote.open({ path: abs("test/fixtures/pages/usage.md"), root: abs("test/fixtures/pages"), heading: null, mode: "replace" });
+    const seen = [];
+    for (let i = 0; i < 200; i++) {
+      const history = window.mdbRemote.snapshot().tabs[0].history;
+      if (history.length === 2) seen.push(history[1].scroll);
+      await Promise.resolve();
+    }
+    await opened;
+    return seen;
+  })()`);
+  expect(scrolls.length).toBeGreaterThan(0);
+  expect(scrolls.every((scroll) => scroll === 0)).toBe(true);
+  await expect.poll(() => page.eval("document.title")).toBe("mdb usage guide");
+  const history = await page.eval<{ scroll: number }[]>(
+    "window.mdbRemote.snapshot().tabs[0].history",
+  );
+  expect(history[1]!.scroll).toBe(0);
+});

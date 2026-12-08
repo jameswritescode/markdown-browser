@@ -53,6 +53,11 @@ export function listWaiting(env: NodeJS.ProcessEnv = process.env): WaitingInfo[]
   return readRecords<WaitingInfo>(env, WAITING);
 }
 
+/** True while the pane waits for the terminal. A ready pane starts now, so time counts again. */
+export function stillWaits(info: WaitingInfo): boolean {
+  return !info.ready;
+}
+
 /** True when the mdb has waited long enough that the CLI should say so. */
 export function longWait(info: WaitingInfo, now: number = Date.now()): boolean {
   return !info.ready && now - info.since > LONG_WAIT_MS;

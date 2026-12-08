@@ -1,7 +1,8 @@
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import type { PaneSnapshot, StartOptions } from "../shared/types.ts";
+import { takeLockFile } from "./lockfile.ts";
 import { alive, instancesDir } from "./registry.ts";
 
 /** The version of the messages between the pane CLI and the daemon. */
@@ -88,25 +89,12 @@ const START_LOCK_MS = 20_000;
 export function claimStart(path: string, pid = process.pid): (() => void) | null {
   const lock = `${path}.starting`;
   mkdirSync(dirname(lock), { recursive: true });
-  const take = () => {
-    try {
-      writeFileSync(lock, String(pid), { flag: "wx" });
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  if (!take()) {
-    let holder = 0;
-    let since = 0;
-    try {
-      holder = Number(readFileSync(lock, "utf8"));
-      since = statSync(lock).mtimeMs;
-    } catch {}
-    if (holder > 0 && alive(holder) && Date.now() - since < START_LOCK_MS) return null;
-    rmSync(lock, { force: true });
-    if (!take()) return null;
-  }
+  const taken = takeLockFile(
+    lock,
+    pid,
+    (holder, since) => !(holder > 0 && alive(holder) && Date.now() - since < START_LOCK_MS),
+  );
+  if (!taken) return null;
   return () => {
     try {
       if (readFileSync(lock, "utf8") === String(pid)) rmSync(lock, { force: true });

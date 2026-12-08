@@ -79,7 +79,6 @@ export function wantsSkill(argv: string[]): boolean {
   return argv[0] === "skill" && argv[1] === "install";
 }
 
-/** The line the CLI prints after a reused mdb pane answers. */
 /**
  * The panes that can take a document: the running ones, and the new ones that wait to start and
  * take documents for later. Newest first, so a document goes to the newest pane of a tab.
@@ -102,6 +101,7 @@ export function panesToUse(instances: InstanceInfo[], waiting: WaitingInfo[]): I
   return [...instances, ...later].sort((a, b) => b.startedAt - a.startedAt);
 }
 
+/** The line the CLI prints after a reused mdb pane answers. */
 export function reuseLine(result: unknown, shown: string): string {
   if (result === "queued")
     return `mdb: will open ${shown} in the new mdb pane when the terminal shows it`;

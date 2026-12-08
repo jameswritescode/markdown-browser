@@ -84,9 +84,11 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
   };
 
   /** Keeps the scroll of the current entry, so that back, forward, and a snapshot find it. */
+  // Between the history step and the render, the scroller still shows the last document.
+  let rendering = 0;
   const saveHere = () => {
     const here = history.current;
-    if (here && !root.hidden)
+    if (here && !root.hidden && rendering === 0)
       history.replace({ path: here.path, scrollY: scroller.scrollTop, fraction: scrollFraction() });
   };
 
@@ -301,7 +303,13 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     heading: string | null = null,
   ): Promise<boolean | null> => {
     const seq = ++renderSeq;
-    const doc = await window.mdb.render(path);
+    rendering++;
+    let doc: Awaited<ReturnType<typeof window.mdb.render>>;
+    try {
+      doc = await window.mdb.render(path);
+    } finally {
+      rendering--;
+    }
     if (seq !== renderSeq) return null;
     if ("missing" in doc) {
       showMissing(path);

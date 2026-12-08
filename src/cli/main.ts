@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, openSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import type { Socket } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -12,7 +12,8 @@ import {
   type Terminal,
 } from "@zenbu-labs/pixel/terminal";
 import { parseArgs } from "../core/args.ts";
-import { type OpenMessage, type StdinContent, sendControl, serveControl } from "../core/control.ts";
+import { type StdinContent, sendControl } from "../core/control.ts";
+import { type Queue, queueDocuments } from "../core/queue.ts";
 import {
   buildStamp,
   claimStart,
@@ -32,7 +33,7 @@ import {
   listInstances,
 } from "../core/registry.ts";
 import { stdinKey } from "../core/stdin.ts";
-import { listWaiting, longWait, markWaiting } from "../core/waiting.ts";
+import { listWaiting, longWait, markWaiting, stillWaits } from "../core/waiting.ts";
 import type { Direction, Launch, PaneSnapshot } from "../shared/types.ts";
 import {
   chooseAction,
@@ -176,7 +177,7 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
   }
   // Until the pane starts, a later mdb command in this tab gives its documents to this CLI.
   const paneId = String(process.pid);
-  const queue = await queueDocuments(paneId);
+  const queue = await queueDocuments(join(instancesDir(), `${paneId}.queue.sock`));
   // The CLI that opened this pane ignores a short wait.
   const waiting = markWaiting({
     tab: launch.start.tab,
@@ -200,7 +201,8 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
     ? { ...launch.start, tab, openPath: null, waitToken: token, paneId }
     : { ...launch.start, tab, paneId };
 
-  let stopped: () => boolean;
+  let stopped: () => boolean = () => false;
+  let delivered = false;
   let exited: Promise<number>;
   let stop: () => void;
   if (process.env.MDB_DAEMON !== "0") {
@@ -209,14 +211,21 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
     const strings = Object.fromEntries(
       Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
     );
-    const pane = await openInDaemon({
-      tty,
-      cwd: process.cwd(),
-      env: strings,
-      start,
-      fps: render.fps,
-      build: buildStamp(PACKAGE_ROOT),
-    });
+    const pane = await openInDaemon(
+      {
+        tty,
+        cwd: process.cwd(),
+        env: strings,
+        start,
+        fps: render.fps,
+        build: buildStamp(PACKAGE_ROOT),
+      },
+      // A pane that stopped before its first snapshot waits for the stdin document again.
+      (withSnapshot) => {
+        if (!withSnapshot && content && token && delivered)
+          void sendWhenStarted(token, launch, content, () => stopped());
+      },
+    );
     if (typeof pane === "number") {
       stopWaiting();
       return pane;
@@ -239,38 +248,18 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
     stopped = () => child.exitCode !== null;
     stop = () => child.kill("SIGTERM");
   }
-  void deliverQueued(paneId, queue, stopWaiting, stopped);
+  void deliverQueued(paneId, queue, waiting, stopWaiting, stopped);
   if (!content || !token) return exited;
   // Say why only after pixel gives the terminal back.
   const sent = await sendWhenStarted(token, launch, content, stopped);
   const problem = sent && "problem" in sent ? sent.problem : null;
+  delivered = !problem;
   if (problem) stop();
   const code = await exited;
   return problem ? fail(problem) : code;
 }
 
 const pixelDir = () => dirname(dirname(require.resolve("@zenbu-labs/pixel")));
-
-interface Queue {
-  socket: string;
-  messages: OpenMessage[];
-  close(): void;
-}
-
-/** A control socket that keeps the documents for a pane that has not started. */
-async function queueDocuments(paneId: string): Promise<Queue | null> {
-  const socket = join(instancesDir(), `${paneId}.queue.sock`);
-  const messages: OpenMessage[] = [];
-  try {
-    const server = await serveControl(socket, async (message) => {
-      messages.push(message);
-      return { ok: true, heading: null, result: "queued" };
-    });
-    return { socket, messages, close: () => server.close() };
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Waits until the pane is registered, and stops the wait then: a later mdb command finds the
@@ -279,19 +268,17 @@ async function queueDocuments(paneId: string): Promise<Queue | null> {
 async function deliverQueued(
   paneId: string,
   queue: Queue | null,
+  waiting: { withdraw(): void },
   stopWaiting: () => void,
   stopped: () => boolean,
 ): Promise<void> {
   const socket = instanceSocket(process.env, paneId);
   while (!stopped() && !listInstances().some((instance) => instance.socket === socket))
     await sleep(100);
-  stopWaiting();
-  if (stopped()) return;
-  for (const message of queue?.messages ?? []) {
-    try {
-      await sendControl(socket, message);
-    } catch {}
-  }
+  if (stopped()) return stopWaiting();
+  // The record goes first: a later mdb command then finds the pane itself.
+  waiting.withdraw();
+  await queue?.deliverTo(socket);
 }
 
 function pixelBin(): string {
@@ -308,6 +295,8 @@ function pixelBin(): string {
  */
 async function openInDaemon(
   pane: Omit<OpenPane, "type" | "protocol">,
+  /** The daemon shows the pane again. With no snapshot, the pane has only its start options. */
+  restarted: (withSnapshot: boolean) => void = () => {},
 ): Promise<number | { stopped(): boolean; exited: Promise<number>; stop(): void }> {
   const path = daemonSocket();
   const first = await connectOrStart(path);
@@ -356,6 +345,7 @@ async function openInDaemon(
         // The snapshot has the stdin document, so the page must not wait for it again.
         const start = snapshot ? { ...pane.start, waitToken: null, snapshot } : pane.start;
         send(next, { type: "open-pane", protocol: DAEMON_PROTOCOL, ...pane, start });
+        restarted(snapshot !== null);
       });
     };
     attach(first);
@@ -392,7 +382,10 @@ async function connectOrStart(path: string): Promise<Socket | null> {
       // A daemon can have started after the first connect.
       socket = await connectDaemon(path);
       if (!socket) {
-        startDaemon(path);
+        if (!startDaemon(path)) {
+          release();
+          return null;
+        }
         while (!socket && Date.now() < deadline) {
           await sleep(100);
           socket = await connectDaemon(path);
@@ -410,9 +403,9 @@ async function connectOrStart(path: string): Promise<Socket | null> {
 /**
  * Starts the daemon in the background. It holds its own user data folder. The pixel command needs
  * a terminal, and the daemon has none. Thus this starts pixel's Electron with pixel's bootstrap,
- * as the pixel command does.
+ * as the pixel command does. Gives false when Electron is missing.
  */
-function startDaemon(path: string): void {
+function startDaemon(path: string): boolean {
   const profile = claimProfile(profileBase());
   const logDir = dirname(path);
   mkdirSync(logDir, { recursive: true });
@@ -428,8 +421,14 @@ function startDaemon(path: string): void {
   ])
     delete env[name];
   const pixel = pixelDir();
+  const electron = join(pixel, "electron", "dist", "Electron.app", "Contents", "MacOS", "pixel");
+  if (!existsSync(electron)) {
+    profile.release();
+    process.stderr.write(`mdb: Electron is missing (${electron}). Install mdb again.\n`);
+    return false;
+  }
   const child = spawn(
-    join(pixel, "electron", "dist", "Electron.app", "Contents", "MacOS", "pixel"),
+    electron,
     [
       join(pixel, "dist", "bootstrap.js"),
       join(PACKAGE_ROOT, "dist", "main", "main.js"),
@@ -438,9 +437,14 @@ function startDaemon(path: string): void {
     ],
     { detached: true, stdio: ["ignore", log, log], env, cwd: PACKAGE_ROOT },
   );
+  child.on("error", (error) => {
+    profile.release();
+    process.stderr.write(`mdb: the mdb daemon did not start: ${error.message}\n`);
+  });
   if (child.pid) profile.handOver(child.pid);
   else profile.release();
   child.unref();
+  return true;
 }
 
 /** The name of the terminal on stdin, from `tty`. */
@@ -477,7 +481,7 @@ async function sendWhenStarted(
     if (stopped()) return null;
     // A new pane can wait for its size until the terminal shows it, with no time limit.
     const waiting = listWaiting().find((found) => found.token === token);
-    if (waiting) {
+    if (waiting && stillWaits(waiting)) {
       deadline = Date.now() + REGISTER_TIMEOUT_MS;
       if (!told && longWait(waiting)) {
         process.stderr.write(`mdb: ${WAITING_NOTE}\n`);

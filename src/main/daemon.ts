@@ -21,6 +21,7 @@ import { publishPane } from "./publish.ts";
 /** The daemon quits when it has had no pane for this time. */
 const IDLE_MS = 15_000;
 const QUIT_AFTER_SIGNAL_MS = 250;
+const LAST_SNAPSHOT_MS = 500;
 /** How often the daemon asks each page for its snapshot. */
 const SNAPSHOT_MS = 1_000;
 /** This file is dist/main/main.js. */
@@ -113,12 +114,17 @@ export async function runDaemon(path: string): Promise<void> {
       // The pane CLI gets "move", not "closed", and connects again.
       move = () => {
         moving = true;
-        try {
-          pane.stop();
-        } catch (error) {
-          process.stderr.write(`mdb: could not stop a pane for the move: ${String(error)}\n`);
-          end({ type: "move" });
-        }
+        // The snapshots come once a second. Send the last changes before the pane stops.
+        const timeout = new Promise<null>((done) => setTimeout(() => done(null), LAST_SNAPSHOT_MS));
+        void Promise.race([snapshotOf(pane.contents()), timeout]).then((snapshot) => {
+          if (snapshot && !closed) send(socket, { type: "snapshot", snapshot });
+          try {
+            pane.stop();
+          } catch (error) {
+            process.stderr.write(`mdb: could not stop a pane for the move: ${String(error)}\n`);
+            end({ type: "move" });
+          }
+        });
       };
       movers.add(move);
       send(socket, { type: "opened" });
