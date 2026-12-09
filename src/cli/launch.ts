@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { type InstanceInfo, PROTOCOL } from "../core/registry.ts";
 import type { WaitingInfo } from "../core/waiting.ts";
 import type { Direction, Launch, Render } from "../shared/types.ts";
@@ -98,7 +99,11 @@ export function panesToUse(instances: InstanceInfo[], waiting: WaitingInfo[]): I
         ]
       : [],
   );
-  return [...instances, ...later].sort((a, b) => b.startedAt - a.startedAt);
+  // A pane that registered, but still gives its kept documents to the pane, takes the next ones
+  // in its queue too: then they open in order.
+  const queued = new Set(later.map((pane) => `${pane.pid}.sock`));
+  const running = instances.filter((pane) => !queued.has(basename(pane.socket)));
+  return [...running, ...later].sort((a, b) => b.startedAt - a.startedAt);
 }
 
 /** The line the CLI prints after a reused mdb pane answers. */

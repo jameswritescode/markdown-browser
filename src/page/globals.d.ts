@@ -7,7 +7,7 @@ declare global {
     mdb: MdbBridge;
     mdbRemote: {
       open(request: RemoteOpen): Promise<{ heading: boolean | null; result: OpenResult }>;
-      snapshot(): PaneSnapshot;
+      snapshot(): PaneSnapshot | null;
       restore(snapshot: PaneSnapshot): Promise<void>;
     };
   }

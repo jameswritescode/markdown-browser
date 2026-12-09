@@ -91,6 +91,8 @@ const BIN = join(PACKAGE_ROOT, "bin", "mdb.js");
 const REGISTER_TIMEOUT_MS = 15_000;
 // The first start of a new Electron can take long: macOS checks the app first.
 const DAEMON_START_MS = 60_000;
+// A pane that does not register this long after it is ready does not take documents.
+const QUEUE_GIVE_UP_MS = 30_000;
 const WAITING_NOTE = "mdb starts when the terminal shows the pane";
 // A plain pipe that sends nothing in this time is not markdown for mdb, so mdb shows the file list.
 const PIPE_WAIT_MS = 5_000;
@@ -226,8 +228,7 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
         build: buildStamp(PACKAGE_ROOT),
       },
       {
-        stdin: () => (!content || !token ? "none" : delivered ? "delivered" : "pending"),
-        // A pane that stopped before its first snapshot waits for the stdin document again.
+        sent: () => delivered,
         resend: () => {
           if (content && token) void sendWhenStarted(token, launch, content, () => stopped());
         },
@@ -255,7 +256,7 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
     stopped = () => child.exitCode !== null;
     stop = () => child.kill("SIGTERM");
   }
-  void deliverQueued(paneId, queue, waiting, stopWaiting, stopped);
+  void deliverQueued(paneId, queue, stopWaiting, stopped);
   if (!content || !token) return exited;
   // Say why only after pixel gives the terminal back.
   const sent = await sendWhenStarted(token, launch, content, stopped);
@@ -275,17 +276,17 @@ const pixelDir = () => dirname(dirname(require.resolve("@zenbu-labs/pixel")));
 async function deliverQueued(
   paneId: string,
   queue: Queue | null,
-  waiting: { withdraw(): void },
   stopWaiting: () => void,
   stopped: () => boolean,
 ): Promise<void> {
   const socket = instanceSocket(process.env, paneId);
-  while (!stopped() && !listInstances().some((instance) => instance.socket === socket))
-    await sleep(100);
-  if (stopped()) return stopWaiting();
-  // The record goes first: a later mdb command then finds the pane itself.
-  waiting.withdraw();
+  const registered = () => listInstances().some((instance) => instance.socket === socket);
+  const deadline = Date.now() + QUEUE_GIVE_UP_MS;
+  while (!stopped() && Date.now() < deadline && !registered()) await sleep(100);
+  if (stopped() || !registered()) return stopWaiting();
+  // Until the kept documents are in the pane, later documents go through the queue too, in order.
   await queue?.deliverTo(socket);
+  stopWaiting();
 }
 
 function pixelBin(): string {
@@ -302,10 +303,7 @@ function pixelBin(): string {
  */
 async function openInDaemon(
   pane: Omit<OpenPane, "type" | "protocol">,
-  stdin: { stdin(): "none" | "pending" | "delivered"; resend(): void } = {
-    stdin: () => "none",
-    resend: () => {},
-  },
+  stdin: { sent(): boolean; resend(): void } = { sent: () => false, resend: () => {} },
 ): Promise<number | { stopped(): boolean; exited: Promise<number>; stop(): void }> {
   const path = daemonSocket();
   const first = await connectOrStart(path);
@@ -355,8 +353,13 @@ async function openInDaemon(
           next = await connectOrStart(path);
         }
         if (!next) return finish(fail("mdb: the mdb daemon stopped, and did not start again"));
+        // The CLI stopped the pane while it waited for the daemon.
+        if (stopping || finished) {
+          next.destroy();
+          return finish(1);
+        }
         attach(next);
-        const restart = restartStart(pane.start, snapshot, stdin.stdin());
+        const restart = restartStart(pane.start, snapshot, stdin.sent());
         send(next, { type: "open-pane", protocol: DAEMON_PROTOCOL, ...pane, start: restart.start });
         if (restart.resend) stdin.resend();
       });
@@ -432,6 +435,7 @@ function startDaemon(path: string): { running(): boolean } {
   for (const name of [
     "ELECTRON_RUN_AS_NODE",
     "PIXEL_TTY",
+    "PIXEL_PANE",
     "PIXEL_FPS",
     "TERMINAL_BROWSER_FRAMES",
     "TERMINAL_BROWSER_PRESENT",

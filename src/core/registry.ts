@@ -66,10 +66,7 @@ export function registerInstance(
     protocol: PROTOCOL,
     startedAt: Date.now(),
   };
-  // A reader must never see a half-written record: it removes a record that it cannot read.
-  const temporary = `${file}.${process.pid}.tmp`;
-  writeFileSync(temporary, JSON.stringify(info));
-  renameSync(temporary, file);
+  writeRecord(file, info);
   return {
     ...info,
     withdraw() {
@@ -93,17 +90,29 @@ export function listInstances(env: NodeJS.ProcessEnv = process.env): InstanceInf
   return readRecords<InstanceInfo>(env, ".json", (info) => {
     // A pane keeps its id when it moves to a new daemon. The new daemon can already listen on the
     // socket of the dead record: its socket is newer than the dead record.
-    if (info?.socket && olderThan(info.socket, info.startedAt))
-      rmSync(info.socket, { force: true });
+    if (info?.socket) removeIfOlder(info.socket, info.startedAt);
   }).sort((a, b) => b.startedAt - a.startedAt);
 }
 
-function olderThan(file: string, time: number): boolean {
+/** Removes `file` if it is not newer than `time`. It moves aside first, as in `removeRecord`. */
+function removeIfOlder(file: string, time: number): void {
+  const aside = `${file}.${process.pid}.gone`;
   try {
-    return statSync(file).mtimeMs <= time;
+    renameSync(file, aside);
   } catch {
-    return false;
+    return;
   }
+  try {
+    if (statSync(aside).mtimeMs > time) linkSync(aside, file);
+  } catch {}
+  rmSync(aside, { force: true });
+}
+
+/** Writes a record in one step. A reader must never see a half-written record. */
+export function writeRecord(file: string, record: unknown): void {
+  const temporary = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(record));
+  renameSync(temporary, file);
 }
 
 /**
@@ -121,7 +130,9 @@ export function removeRecord(file: string, seen: { pid: number } | null): boolea
   try {
     now = JSON.parse(readFileSync(aside, "utf8")) as { pid?: unknown };
   } catch {}
-  if (seen && now?.pid !== seen.pid) {
+  // A record that the reader could not read can have been half written by a live process.
+  const kept = seen ? now?.pid !== seen.pid : typeof now?.pid === "number" && alive(now.pid);
+  if (kept) {
     try {
       linkSync(aside, file);
     } catch {}

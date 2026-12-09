@@ -115,20 +115,25 @@ test("the build stamp is the time of the main bundle; only a newer build takes o
   ]);
 });
 
-test("a pane that comes back gets its snapshot, but waits again for a stdin document not yet sent", () => {
+test("a pane that comes back waits for its stdin document again until the snapshot has it", () => {
   const start = { root: "/r", openPath: null, waitToken: "t" } as unknown as StartOptions;
-  const snapshot = { version: 1, active: 0, tabs: [] } as PaneSnapshot;
-  expect(restartStart(start, snapshot, "none")).toEqual({
-    start: { ...start, waitToken: null, snapshot },
+  const empty = { version: 1, active: 0, tabs: [] } as PaneSnapshot;
+  const piped = { ...empty, stdin: { "stdin:x": { text: "x", title: null, base: "/" } } };
+  // The snapshot has the document: the page must not wait for it again.
+  expect(restartStart(start, piped, false)).toEqual({
+    start: { ...start, waitToken: null, snapshot: piped },
     resend: false,
   });
-  // The snapshot does not have the document yet. The first send finds the pane by its token.
-  expect(restartStart(start, snapshot, "pending")).toEqual({ start, resend: false });
-  expect(restartStart(start, snapshot, "delivered")).toEqual({
-    start: { ...start, waitToken: null, snapshot },
+  // No document in the snapshot yet: wait with the token, so that the sender finds the pane.
+  expect(restartStart(start, empty, false)).toEqual({ start, resend: false });
+  expect(restartStart(start, null, false)).toEqual({ start, resend: false });
+  // This pane CLI sent the document already: it sends it again.
+  expect(restartStart(start, empty, true)).toEqual({ start, resend: true });
+  // A pane with no stdin document.
+  const plain = { ...start, waitToken: null };
+  expect(restartStart(plain, empty, false)).toEqual({
+    start: { ...plain, snapshot: empty },
     resend: false,
   });
-  // No snapshot: the pane has only its start options, and waits for the document again.
-  expect(restartStart(start, null, "delivered")).toEqual({ start, resend: true });
-  expect(restartStart(start, null, "none")).toEqual({ start, resend: false });
+  expect(restartStart(plain, null, false)).toEqual({ start: plain, resend: false });
 });

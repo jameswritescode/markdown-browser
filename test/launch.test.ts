@@ -228,3 +228,12 @@ test("a new pane that waits to start takes the documents of its tab, as the newe
     instance: expect.objectContaining({ socket: "/s/7.queue.sock" }),
   });
 });
+
+test("a pane whose queue still has documents takes the next ones, not the registered pane", () => {
+  const waiting = [{ pid: 7, tab: "t", token: null, since: 50, socket: "/s/7.queue.sock" }];
+  const registered = { ...instance(99, "t"), socket: "/s/7.sock" };
+  expect(panesToUse([registered, instance(1, "t")], waiting).map((pane) => pane.socket)).toEqual([
+    "/s/7.queue.sock",
+    "/s/1.sock",
+  ]);
+});

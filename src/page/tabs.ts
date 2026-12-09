@@ -262,6 +262,7 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
 
   // One open at a time, so two pipes with the same title cannot make two tabs.
   let queue: Promise<unknown> = Promise.resolve();
+  let restoring = 0;
 
   return {
     async start() {
@@ -282,12 +283,15 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
       return next;
     },
     /** The tabs, their history, and the scroll. The main process adds the stdin documents. */
-    snapshot(): PaneSnapshot {
+    /** Null while a restore runs: then the tabs are not complete. */
+    snapshot(): PaneSnapshot | null {
+      if (restoring > 0) return null;
       return { version: 1, active, tabs: tabs.map((tab) => tab.snapshot()) };
     },
     /** Replaces all tabs with the tabs of a snapshot. */
     restore(snapshot: PaneSnapshot): Promise<void> {
-      const next = queue.then(() => restoreNow(snapshot));
+      restoring++;
+      const next = queue.then(() => restoreNow(snapshot)).finally(() => restoring--);
       queue = next.catch(() => {});
       return next;
     },

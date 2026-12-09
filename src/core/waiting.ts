@@ -1,6 +1,6 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { instancesDir, readRecords } from "./registry.ts";
+import { instancesDir, readRecords, writeRecord } from "./registry.ts";
 
 /**
  * An mdb that waits for its pane before it starts, for example a new Rex pane that waits for its
@@ -36,7 +36,7 @@ export function markWaiting(
     since: Date.now(),
     ...(socket && { socket }),
   };
-  writeFileSync(file, JSON.stringify(info));
+  writeRecord(file, info);
   let withdrawn = false;
   return {
     withdraw: () => {
@@ -44,7 +44,7 @@ export function markWaiting(
       rmSync(file, { force: true });
     },
     ready: () => {
-      if (!withdrawn) writeFileSync(file, JSON.stringify({ ...info, ready: true }));
+      if (!withdrawn) writeRecord(file, { ...info, ready: true });
     },
   };
 }

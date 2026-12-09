@@ -141,3 +141,17 @@ test("a snapshot while a document loads does not give it the scroll of the last 
   );
   expect(history[1]!.scroll).toBe(0);
 });
+
+test("a page gives no snapshot while it restores one", async () => {
+  page = await openPage({ args: ["test/fixtures/pages/showcase.md"], width: 1000, height: 600 });
+  await page.eval(HELPERS);
+  const during = await page.eval<unknown>(`(async () => {
+    const snapshot = window.mdbRemote.snapshot();
+    const restored = window.mdbRemote.restore(snapshot);
+    const during = window.mdbRemote.snapshot();
+    await restored;
+    return during;
+  })()`);
+  expect(during).toBeNull();
+  expect(await page.eval("window.mdbRemote.snapshot().tabs.length")).toBe(1);
+});

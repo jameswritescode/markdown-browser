@@ -9,7 +9,10 @@ export interface Queue {
    * connection that was already open, goes to the pane too, with the reply of the pane.
    */
   deliverTo(pane: string): Promise<void>;
-  /** The pane closed before it started. A document that comes now gets an error. */
+  /**
+   * Stops taking connections. After `deliverTo`, a connection that is open still goes to the
+   * pane. Before it, a document that comes now gets an error: the pane closed before it started.
+   */
   close(): void;
 }
 
@@ -39,7 +42,6 @@ export async function queueDocuments(socket: string): Promise<Queue | null> {
     socket,
     async deliverTo(pane) {
       target = pane;
-      server.close();
       await Promise.all(kept.splice(0).map((message) => forward(pane, message).catch(() => {})));
     },
     close() {

@@ -259,3 +259,15 @@ test("the socket of a dead record is removed only if it is older than the record
   // A new daemon listens on this socket now.
   expect(existsSync(join(dir, "new.sock"))).toBe(true);
 });
+
+test("an unreadable record is kept if it names a live process by the time it is removed", () => {
+  const dir = instancesDir(env);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "8.waiting");
+  // The reader found the file empty, while its process wrote it.
+  writeFileSync(file, JSON.stringify({ pid: process.pid }));
+  expect(removeRecord(file, null)).toBe(false);
+  expect(existsSync(file)).toBe(true);
+  writeFileSync(file, "");
+  expect(removeRecord(file, null)).toBe(true);
+});

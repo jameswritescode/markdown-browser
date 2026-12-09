@@ -48,3 +48,11 @@ test("an empty lock is a lock that a different process writes now, if it is new"
   utimesSync(lock, old, old);
   expect(takeLockFile(lock, 14, () => true)).toBe(true);
 });
+
+test("an old lock that does not hold a process id can be taken", () => {
+  writeFileSync(lock, "not a pid");
+  const old = new Date(Date.now() - 5_000);
+  utimesSync(lock, old, old);
+  expect(takeLockFile(lock, 15, () => true)).toBe(true);
+  expect(readFileSync(lock, "utf8")).toBe("15");
+});
