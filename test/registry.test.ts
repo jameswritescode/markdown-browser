@@ -1,4 +1,13 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -8,6 +17,7 @@ import {
   listInstances,
   readRecords,
   registerInstance,
+  removeRecord,
 } from "../src/core/registry.ts";
 
 let state: string;
@@ -212,4 +222,40 @@ test("an open message from an older mdb gets the file's folder and a new tab", (
   expect(
     openRequest({ cmd: "open", path: "/d/a.md", heading: null, mode: "sideways" as "tab" }).mode,
   ).toBe("tab");
+});
+
+test("a record that a new process wrote after the read is not removed", () => {
+  const dir = instancesDir(env);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "7.json");
+  const dead = spawnSync("true").pid!;
+  const seen = { pid: dead, socket: join(dir, "7.sock"), tab: null, token: null, startedAt: 1 };
+  // A new daemon showed the pane again, with the same id, after the reader read the dead record.
+  writeFileSync(file, JSON.stringify({ ...seen, pid: process.pid }));
+  expect(removeRecord(file, seen)).toBe(false);
+  expect(JSON.parse(readFileSync(file, "utf8")).pid).toBe(process.pid);
+  writeFileSync(file, JSON.stringify(seen));
+  expect(removeRecord(file, seen)).toBe(true);
+  expect(existsSync(file)).toBe(false);
+});
+
+test("the socket of a dead record is removed only if it is older than the record", () => {
+  const dir = instancesDir(env);
+  mkdirSync(dir, { recursive: true });
+  const dead = spawnSync("true").pid!;
+  const startedAt = Date.now() - 60_000;
+  for (const id of ["old", "new"]) {
+    const socket = join(dir, `${id}.sock`);
+    writeFileSync(
+      join(dir, `${id}.json`),
+      JSON.stringify({ pid: dead, socket, tab: null, token: null, startedAt }),
+    );
+    writeFileSync(socket, "");
+  }
+  const before = new Date(startedAt - 1000);
+  utimesSync(join(dir, "old.sock"), before, before);
+  expect(listInstances(env)).toEqual([]);
+  expect(existsSync(join(dir, "old.sock"))).toBe(false);
+  // A new daemon listens on this socket now.
+  expect(existsSync(join(dir, "new.sock"))).toBe(true);
 });

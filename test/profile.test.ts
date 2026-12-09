@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -49,9 +57,11 @@ test("an mdb gets a folder whose mdb stopped without releasing it", () => {
   expect(readFileSync(lock(base), "utf8")).toBe(String(process.pid));
 });
 
-test("an unreadable lock does not block the folder", () => {
+test("an unreadable lock does not block the folder, once it is older than a moment", () => {
   mkdirSync(base, { recursive: true });
   writeFileSync(lock(base), "");
+  const old = new Date(Date.now() - 5_000);
+  utimesSync(lock(base), old, old);
   expect(claimProfile(base).dir).toBe(base);
 });
 
@@ -81,4 +91,12 @@ test("a daemon releases the folder that it holds, and the folder stays for the n
   releaseProfile(second.dir, process.ppid);
   expect([existsSync(second.dir), existsSync(lock(second.dir))]).toEqual([true, false]);
   expect(claimProfile(base, { pid: deadPid() }).dir).toBe(`${base}-2`);
+});
+
+test("a daemon that got a temporary folder removes it when it releases it", () => {
+  claimProfile(base, { max: 1 });
+  const extra = claimProfile(base, { max: 1 });
+  extra.handOver(process.ppid);
+  releaseProfile(extra.dir, process.ppid);
+  expect(existsSync(extra.dir)).toBe(false);
 });

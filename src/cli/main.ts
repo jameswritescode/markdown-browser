@@ -23,6 +23,7 @@ import {
   type OpenPane,
   onMessages,
   Restarts,
+  restartStart,
   send,
 } from "../core/daemon.ts";
 import { claimProfile, profileBase } from "../core/profile.ts";
@@ -88,7 +89,8 @@ mdb skill install    install the mdb skill for Claude Code and Codex
 const PACKAGE_ROOT = join(__dirname, "..", "..");
 const BIN = join(PACKAGE_ROOT, "bin", "mdb.js");
 const REGISTER_TIMEOUT_MS = 15_000;
-const DAEMON_START_MS = 15_000;
+// The first start of a new Electron can take long: macOS checks the app first.
+const DAEMON_START_MS = 60_000;
 const WAITING_NOTE = "mdb starts when the terminal shows the pane";
 // A plain pipe that sends nothing in this time is not markdown for mdb, so mdb shows the file list.
 const PIPE_WAIT_MS = 5_000;
@@ -207,7 +209,10 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
   let stop: () => void;
   if (process.env.MDB_DAEMON !== "0") {
     const tty = device ?? stdinTty();
-    if (!tty) return fail("mdb: no terminal to show mdb in");
+    if (!tty) {
+      stopWaiting();
+      return fail("mdb: no terminal to show mdb in");
+    }
     const strings = Object.fromEntries(
       Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
     );
@@ -220,10 +225,12 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
         fps: render.fps,
         build: buildStamp(PACKAGE_ROOT),
       },
-      // A pane that stopped before its first snapshot waits for the stdin document again.
-      (withSnapshot) => {
-        if (!withSnapshot && content && token && delivered)
-          void sendWhenStarted(token, launch, content, () => stopped());
+      {
+        stdin: () => (!content || !token ? "none" : delivered ? "delivered" : "pending"),
+        // A pane that stopped before its first snapshot waits for the stdin document again.
+        resend: () => {
+          if (content && token) void sendWhenStarted(token, launch, content, () => stopped());
+        },
       },
     );
     if (typeof pane === "number") {
@@ -295,18 +302,23 @@ function pixelBin(): string {
  */
 async function openInDaemon(
   pane: Omit<OpenPane, "type" | "protocol">,
-  /** The daemon shows the pane again. With no snapshot, the pane has only its start options. */
-  restarted: (withSnapshot: boolean) => void = () => {},
+  stdin: { stdin(): "none" | "pending" | "delivered"; resend(): void } = {
+    stdin: () => "none",
+    resend: () => {},
+  },
 ): Promise<number | { stopped(): boolean; exited: Promise<number>; stop(): void }> {
   const path = daemonSocket();
   const first = await connectOrStart(path);
-  if (!first) return fail(`mdb: the mdb daemon did not start within ${DAEMON_START_MS / 1000}s`);
+  if (!first)
+    return fail(
+      `mdb: the mdb daemon did not start. Its log is ${join(dirname(path), "daemon.log")}`,
+    );
   const restarts = new Restarts(3, 60_000);
   const moves = new Restarts(5, 60_000);
   let snapshot: PaneSnapshot | null = null;
   let finished = false;
   let stopping = false;
-  // A daemon showed the pane. Then a move comes from an upgrade by a different CLI.
+  // The daemon of this connection showed the pane. Then a move comes from a different CLI.
   let opened = false;
   let current = first;
   const exited = new Promise<number>((done) => {
@@ -317,6 +329,8 @@ async function openInDaemon(
     const attach = (socket: Socket) => {
       current = socket;
       let moved = false;
+      // A move that answers this open-pane comes from this CLI: it starts the new daemon.
+      opened = false;
       onMessages(socket, (message) => {
         if (message.type === "closed") finish(message.code);
         else if (message.type === "error") finish(fail(`mdb: ${message.message}`));
@@ -342,10 +356,9 @@ async function openInDaemon(
         }
         if (!next) return finish(fail("mdb: the mdb daemon stopped, and did not start again"));
         attach(next);
-        // The snapshot has the stdin document, so the page must not wait for it again.
-        const start = snapshot ? { ...pane.start, waitToken: null, snapshot } : pane.start;
-        send(next, { type: "open-pane", protocol: DAEMON_PROTOCOL, ...pane, start });
-        restarted(snapshot !== null);
+        const restart = restartStart(pane.start, snapshot, stdin.stdin());
+        send(next, { type: "open-pane", protocol: DAEMON_PROTOCOL, ...pane, start: restart.start });
+        if (restart.resend) stdin.resend();
       });
     };
     attach(first);
@@ -382,13 +395,17 @@ async function connectOrStart(path: string): Promise<Socket | null> {
       // A daemon can have started after the first connect.
       socket = await connectDaemon(path);
       if (!socket) {
-        if (!startDaemon(path)) {
-          release();
-          return null;
-        }
-        while (!socket && Date.now() < deadline) {
+        const started = startDaemon(path);
+        // A daemon that stopped does not answer any more: try no longer.
+        while (!socket && started.running() && Date.now() < deadline) {
           await sleep(100);
           socket = await connectDaemon(path);
+        }
+        // A daemon that lost the start to a different daemon stops: connect to the winner.
+        if (!socket && !started.running()) {
+          socket = await connectDaemon(path);
+          release();
+          return socket;
         }
       }
       release();
@@ -403,9 +420,9 @@ async function connectOrStart(path: string): Promise<Socket | null> {
 /**
  * Starts the daemon in the background. It holds its own user data folder. The pixel command needs
  * a terminal, and the daemon has none. Thus this starts pixel's Electron with pixel's bootstrap,
- * as the pixel command does. Gives false when Electron is missing.
+ * as the pixel command does. `running` is false when the daemon could not start, or stopped.
  */
-function startDaemon(path: string): boolean {
+function startDaemon(path: string): { running(): boolean } {
   const profile = claimProfile(profileBase());
   const logDir = dirname(path);
   mkdirSync(logDir, { recursive: true });
@@ -425,7 +442,7 @@ function startDaemon(path: string): boolean {
   if (!existsSync(electron)) {
     profile.release();
     process.stderr.write(`mdb: Electron is missing (${electron}). Install mdb again.\n`);
-    return false;
+    return { running: () => false };
   }
   const child = spawn(
     electron,
@@ -437,14 +454,16 @@ function startDaemon(path: string): boolean {
     ],
     { detached: true, stdio: ["ignore", log, log], env, cwd: PACKAGE_ROOT },
   );
+  let failed = false;
   child.on("error", (error) => {
+    failed = true;
     profile.release();
     process.stderr.write(`mdb: the mdb daemon did not start: ${error.message}\n`);
   });
   if (child.pid) profile.handOver(child.pid);
   else profile.release();
   child.unref();
-  return true;
+  return { running: () => !failed && child.exitCode === null && child.signalCode === null };
 }
 
 /** The name of the terminal on stdin, from `tty`. */

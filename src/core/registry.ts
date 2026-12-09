@@ -1,4 +1,13 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
@@ -57,7 +66,10 @@ export function registerInstance(
     protocol: PROTOCOL,
     startedAt: Date.now(),
   };
-  writeFileSync(file, JSON.stringify(info));
+  // A reader must never see a half-written record: it removes a record that it cannot read.
+  const temporary = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(info));
+  renameSync(temporary, file);
   return {
     ...info,
     withdraw() {
@@ -79,8 +91,45 @@ export function alive(pid: number): boolean {
 
 export function listInstances(env: NodeJS.ProcessEnv = process.env): InstanceInfo[] {
   return readRecords<InstanceInfo>(env, ".json", (info) => {
-    if (info?.socket) rmSync(info.socket, { force: true });
+    // A pane keeps its id when it moves to a new daemon. The new daemon can already listen on the
+    // socket of the dead record: its socket is newer than the dead record.
+    if (info?.socket && olderThan(info.socket, info.startedAt))
+      rmSync(info.socket, { force: true });
   }).sort((a, b) => b.startedAt - a.startedAt);
+}
+
+function olderThan(file: string, time: number): boolean {
+  try {
+    return statSync(file).mtimeMs <= time;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Removes the record in `file` that was read as `seen`, if the file still has that record. A
+ * different process can write a new record with the same name after the read.
+ */
+export function removeRecord(file: string, seen: { pid: number } | null): boolean {
+  const aside = `${file}.${process.pid}.gone`;
+  try {
+    renameSync(file, aside);
+  } catch {
+    return false;
+  }
+  let now: { pid?: unknown } | null = null;
+  try {
+    now = JSON.parse(readFileSync(aside, "utf8")) as { pid?: unknown };
+  } catch {}
+  if (seen && now?.pid !== seen.pid) {
+    try {
+      linkSync(aside, file);
+    } catch {}
+    rmSync(aside, { force: true });
+    return false;
+  }
+  rmSync(aside, { force: true });
+  return true;
 }
 
 /**
@@ -107,10 +156,7 @@ export function readRecords<T extends { pid: number }>(
       info = JSON.parse(readFileSync(file, "utf8")) as T;
     } catch {}
     if (info && typeof info.pid === "number" && alive(info.pid)) found.push(info);
-    else {
-      rmSync(file, { force: true });
-      removed(info);
-    }
+    else if (removeRecord(file, info)) removed(info);
   }
   return found;
 }

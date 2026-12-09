@@ -393,6 +393,10 @@ pnpm copied Electron from its cache without the correct links. Do these steps:
 
 3. Install mdb again with the `--config.side-effects-cache=false` option. The full command is in [Install](../README.md#install).
 
+### mdb says that the mdb daemon did not start
+
+Read the log that the message gives. If the message says that Electron is missing, install mdb again. The full command is in [Install](../README.md#install).
+
 ### mdb stops
 
 The mdb daemon writes a log to `~/.local/state/mdb/daemon.log`. With `MDB_DAEMON=0`, mdb writes a log to `~/.local/state/pixel/logs/mdb.stderr.log`. Read the log to find the cause.

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -39,4 +39,12 @@ test("does not remove a lock that a different process took after the stale check
   };
   expect(takeLockFile(lock, 13, stale)).toBe(false);
   expect(readFileSync(lock, "utf8")).toBe(String(process.pid));
+});
+
+test("an empty lock is a lock that a different process writes now, if it is new", () => {
+  writeFileSync(lock, "");
+  expect(takeLockFile(lock, 14, () => true)).toBe(false);
+  const old = new Date(Date.now() - 5_000);
+  utimesSync(lock, old, old);
+  expect(takeLockFile(lock, 14, () => true)).toBe(true);
 });

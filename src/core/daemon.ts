@@ -38,6 +38,22 @@ export type DaemonMessage =
   | { type: "snapshot"; snapshot: PaneSnapshot }
   | { type: "error"; message: string };
 
+/**
+ * The start options for a pane that comes back in a new daemon, and if the pane CLI must send its
+ * stdin document again. `stdin` is "pending" until the pane took the document: then the snapshot
+ * does not have it yet, and the pane must wait for it with its token.
+ */
+export function restartStart(
+  start: StartOptions,
+  snapshot: PaneSnapshot | null,
+  stdin: "none" | "pending" | "delivered",
+): { start: StartOptions; resend: boolean } {
+  if (stdin === "pending") return { start, resend: false };
+  // The snapshot has the stdin document, so the page must not wait for it again.
+  if (snapshot) return { start: { ...start, waitToken: null, snapshot }, resend: false };
+  return { start, resend: stdin === "delivered" };
+}
+
 /** The build of the mdb in `packageRoot`: the time of its main bundle, or 0 when it is missing. */
 export function buildStamp(packageRoot: string): number {
   try {
@@ -69,17 +85,17 @@ export class Restarts {
     private readonly windowMs: number,
   ) {}
 
-  /** Records a crash at `now`, and says if the CLI may start the daemon again. */
+  /** Records a crash at `now`, and says if the CLI may start the daemon again: not at crash `max`. */
   allow(now = Date.now()): boolean {
     this.times = this.times.filter((at) => now - at < this.windowMs);
-    if (this.times.length >= this.max) return false;
+    if (this.times.length + 1 >= this.max) return false;
     this.times.push(now);
     return true;
   }
 }
 
 /** A start that takes longer than this does not block a new start. */
-const START_LOCK_MS = 20_000;
+const START_LOCK_MS = 70_000;
 
 /**
  * Lets only one CLI start the daemon: two daemons that start at the same time can both take the

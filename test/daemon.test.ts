@@ -13,9 +13,11 @@ import {
   listenDaemon,
   onMessages,
   Restarts,
+  restartStart,
   send,
   takesOver,
 } from "../src/core/daemon.ts";
+import type { PaneSnapshot, StartOptions } from "../src/shared/types.ts";
 
 let state: string;
 let path: string;
@@ -86,15 +88,16 @@ test("only one CLI starts the daemon; a lock of a stopped or slow start does not
   expect(claimStart(path)).not.toBeNull();
 
   writeFileSync(`${path}.starting`, String(process.ppid));
-  const old = new Date(Date.now() - 60_000);
+  const old = new Date(Date.now() - 120_000);
   utimesSync(`${path}.starting`, old, old);
   expect(claimStart(path)).not.toBeNull();
 });
 
 test("a pane CLI starts the daemon again after a crash, but not after 3 crashes in 60 seconds", () => {
   const restarts = new Restarts(3, 60_000);
-  expect([0, 10_000, 20_000].map((at) => restarts.allow(at))).toEqual([true, true, true]);
-  expect(restarts.allow(30_000)).toBe(false);
+  expect([0, 10_000].map((at) => restarts.allow(at))).toEqual([true, true]);
+  // The third crash in 60 seconds.
+  expect(restarts.allow(20_000)).toBe(false);
   expect(restarts.allow(61_000)).toBe(true);
 });
 
@@ -110,4 +113,22 @@ test("the build stamp is the time of the main bundle; only a newer build takes o
     false,
     false,
   ]);
+});
+
+test("a pane that comes back gets its snapshot, but waits again for a stdin document not yet sent", () => {
+  const start = { root: "/r", openPath: null, waitToken: "t" } as unknown as StartOptions;
+  const snapshot = { version: 1, active: 0, tabs: [] } as PaneSnapshot;
+  expect(restartStart(start, snapshot, "none")).toEqual({
+    start: { ...start, waitToken: null, snapshot },
+    resend: false,
+  });
+  // The snapshot does not have the document yet. The first send finds the pane by its token.
+  expect(restartStart(start, snapshot, "pending")).toEqual({ start, resend: false });
+  expect(restartStart(start, snapshot, "delivered")).toEqual({
+    start: { ...start, waitToken: null, snapshot },
+    resend: false,
+  });
+  // No snapshot: the pane has only its start options, and waits for the document again.
+  expect(restartStart(start, null, "delivered")).toEqual({ start, resend: true });
+  expect(restartStart(start, null, "none")).toEqual({ start, resend: false });
 });

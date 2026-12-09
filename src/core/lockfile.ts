@@ -6,6 +6,8 @@ import { linkSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } f
  * Two processes can see the same stale lock at the same time. Thus the stale lock moves aside
  * first, and only the process that moved that same lock goes on.
  */
+const EMPTY_LOCK_MS = 1_000;
+
 export function takeLockFile(
   lock: string,
   pid: number,
@@ -20,6 +22,8 @@ export function takeLockFile(
   } catch {
     return create(lock, pid);
   }
+  // "wx" makes the file before it writes the id: a new empty lock has a holder that writes now.
+  if (!(holder > 0) && Date.now() - since < EMPTY_LOCK_MS) return false;
   if (!stale(holder, since)) return false;
   const aside = `${lock}.${pid}.stale`;
   try {

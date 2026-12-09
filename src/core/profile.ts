@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { takeLockFile } from "./lockfile.ts";
 import { alive } from "./registry.ts";
 
@@ -54,7 +54,7 @@ export function claimProfile(
       handOver: (next) => writeFileSync(lock, String(next)),
     };
   }
-  const dir = mkdtempSync(join(tmpdir(), "mdb-"));
+  const dir = mkdtempSync(join(tmpdir(), TEMPORARY));
   return { dir, release: () => rmSync(dir, { recursive: true, force: true }), handOver: () => {} };
 }
 
@@ -63,7 +63,15 @@ export function claimProfile(
  * quits. The next mdb that needs a folder uses it again.
  */
 export function releaseProfile(dir: string, pid = process.pid): void {
-  if (holds(join(dir, LOCK), pid)) rmSync(join(dir, LOCK), { force: true });
+  // A temporary folder is for this process only. Chromium can write to it again while it quits.
+  if (isTemporary(dir)) rmSync(dir, { recursive: true, force: true });
+  else if (holds(join(dir, LOCK), pid)) rmSync(join(dir, LOCK), { force: true });
+}
+
+const TEMPORARY = "mdb-";
+
+function isTemporary(dir: string): boolean {
+  return dirname(dir) === tmpdir().replace(/\/$/, "") && basename(dir).startsWith(TEMPORARY);
 }
 
 function holds(lock: string, pid: number): boolean {
