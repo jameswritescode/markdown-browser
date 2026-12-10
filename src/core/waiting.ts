@@ -50,7 +50,10 @@ export function markWaiting(
 }
 
 export function listWaiting(env: NodeJS.ProcessEnv = process.env): WaitingInfo[] {
-  return readRecords<WaitingInfo>(env, WAITING);
+  // An mdb that stopped before its pane started leaves its queue socket.
+  return readRecords<WaitingInfo>(env, WAITING, (info) => {
+    if (info?.socket) rmSync(info.socket, { force: true });
+  });
 }
 
 /** True while the pane waits for the terminal. A ready pane starts now, so time counts again. */

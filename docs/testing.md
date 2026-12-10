@@ -135,6 +135,18 @@ All three must be good. The smoke test uses its own state folder, `build/smoke/s
 
 The smoke test removes the `REX_`, `HERDR_`, and `TERM_PROGRAM` variables. Thus, in Rex, mdb does not wait for a Rex pane size in the pseudo-terminal. In herdr, pixel sends the frames to the pseudo-terminal, not to the herdr pane.
 
+## Stress test
+
+`pnpm stress` tests the mdb daemon with many panes. It takes about 3 minutes. It does these steps:
+
+1. It starts 6 panes at the same time in pseudo-terminals: files, folders, and stdin.
+2. It opens a marker tab in each pane.
+3. It crashes the daemon (`kill -9`), or it upgrades mdb (it makes `dist/main/main.js` newer, and starts one more pane). It does this 6 times. One crash comes while the panes come back from the crash before.
+4. After each step, it makes sure that all the panes are in one new daemon, with the same ids and their marker tabs. It also makes sure that no waiting record, queue socket, or lock is left.
+5. It closes all the panes, and makes sure that the daemon quits.
+
+Use `--panes <n>` and `--rounds <n>` to change the numbers, for example `node --no-warnings scripts/stress.mjs --panes 12`. The panes close on the third crash in 60 seconds, so the test waits between crashes. Like the smoke test, it uses its own state folder (`build/stress/state`), and never uses a daemon that shows your panes. Run it when you change the daemon, the registry, the queue, or the locks.
+
 ## Live checks
 
 Some parts work only in a real terminal: panes, the control socket, the terminal keys, and the right-click menu. Do these checks by hand in cmux, Ghostty, Rex, or herdr. Use the code in your copy, not the installed `mdb`:

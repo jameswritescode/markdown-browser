@@ -33,6 +33,7 @@ Read these documents before you change code:
 | `pnpm lint`         | oxlint.                                                        |
 | `pnpm format`       | Formats all files with oxfmt. `pnpm format:check` only checks. |
 | `pnpm smoke [path]` | Starts the real mdb in a pseudo-terminal for 6 seconds.        |
+| `pnpm stress`       | Crashes and upgrades the mdb daemon of 6 panes, 6 times.       |
 | `node bin/mdb.js …` | Runs your copy of mdb. Run `pnpm build` first.                 |
 
 Before you commit, these must pass:

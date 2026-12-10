@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { sendControl } from "../src/core/control.ts";
 import { listInstances } from "../src/core/registry.ts";
 import { stdinKey } from "../src/core/stdin.ts";
+import { listWaiting } from "../src/core/waiting.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const option = (name, fallback) => {
@@ -141,10 +142,23 @@ async function check(step, ids, paneTtys) {
     problem(`${step}: ${running.length} daemons run: ${running.join(", ")}`);
   const dead = paneTtys.filter((child) => child.exitCode !== null).length;
   if (dead) problem(`${step}: ${dead} pane commands stopped`);
-  // Give the files of a step a moment to go.
+  // Give the files of a step a moment to go. An mdb command removes the files of a stopped mdb.
   await sleep(500);
+  listWaiting(stateEnv);
   const left = leftovers();
-  if (left.length) problem(`${step}: files left in the instance folder: ${left.join(" ")}`);
+  if (left.length) {
+    problem(`${step}: files left in the instance folder: ${left.join(" ")}`);
+    for (const name of left.filter((name) => name.endsWith(".waiting"))) {
+      const record = readFileSync(join(instances, name), "utf8");
+      let ps = "";
+      try {
+        ps = execFileSync("ps", ["-o", "stat=,etime=,command=", "-p", JSON.parse(record).pid], {
+          encoding: "utf8",
+        }).trim();
+      } catch {}
+      log(`  ${name}: ${record} ${ps}`);
+    }
+  }
   if (existsSync(`${daemonSock}.starting`)) problem(`${step}: the start lock is left`);
   log(`${step}: ${found.length} panes, tabs kept: ${found.length - lost.length}/${found.length}`);
 }
@@ -172,7 +186,12 @@ log(`starting ${PANES} panes at the same time`);
 const panes = Array.from({ length: PANES }, (_, i) => pty(paneCommand(i)));
 let daemon = await settle(PANES, null);
 if (daemon === null) {
-  for (const line of leftovers()) log(`  ${line}`);
+  for (const name of leftovers().filter((name) => name.endsWith(".waiting")))
+    log(`  ${name}: ${readFileSync(join(instances, name), "utf8")}`);
+  const daemonLog = join(state, "mdb", "daemon.log");
+  if (existsSync(daemonLog))
+    for (const line of readFileSync(daemonLog, "utf8").split("\n").slice(-15))
+      log(`  log: ${line}`);
 } else {
   const ids = records().map(idOf);
   await Promise.all(

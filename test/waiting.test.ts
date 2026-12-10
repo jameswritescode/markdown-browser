@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -57,4 +58,18 @@ test("a pane that is ready does not hold back the time limit of the CLI that ope
   const info = { pid: 1, tab: null, token: "t", since: 0 };
   expect(stillWaits(info)).toBe(true);
   expect(stillWaits({ ...info, ready: true })).toBe(false);
+});
+
+test("the queue socket of a waiting mdb that stopped is removed with its record", () => {
+  const dir = instancesDir(env);
+  const socket = join(dir, "1.queue.sock");
+  const dead = spawnSync("true").pid!;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, `${dead}.waiting`),
+    JSON.stringify({ pid: dead, tab: null, token: null, since: 0, socket }),
+  );
+  writeFileSync(socket, "");
+  expect(listWaiting(env)).toEqual([]);
+  expect(existsSync(socket)).toBe(false);
 });

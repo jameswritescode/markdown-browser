@@ -91,6 +91,8 @@ const BIN = join(PACKAGE_ROOT, "bin", "mdb.js");
 const REGISTER_TIMEOUT_MS = 15_000;
 // The first start of a new Electron can take long: macOS checks the app first.
 const DAEMON_START_MS = 60_000;
+// The daemon shows a pane, and then loads its page while it shows the next panes.
+const DAEMON_REGISTER_MS = 60_000;
 // A pane that does not register this long after it is ready does not take documents.
 const QUEUE_GIVE_UP_MS = 30_000;
 const WAITING_NOTE = "mdb starts when the terminal shows the pane";
@@ -206,6 +208,9 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
     : { ...launch.start, tab, paneId };
 
   let stopped: () => boolean = () => false;
+  // With the daemon, the time limit counts from when the daemon showed the pane: it shows the
+  // panes one after another, and many panes can start at the same time.
+  let daemonWait: (() => number | null) | null = null;
   let delivered = false;
   let exited: Promise<number>;
   let stop: () => void;
@@ -230,7 +235,8 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
       {
         sent: () => delivered,
         resend: () => {
-          if (content && token) void sendWhenStarted(token, launch, content, () => stopped());
+          if (content && token)
+            void sendWhenStarted(token, launch, content, () => stopped(), daemonWait);
         },
       },
     );
@@ -239,6 +245,7 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
       return pane;
     }
     ({ stopped, exited, stop } = pane);
+    daemonWait = pane.openedAt;
   } else {
     // This process runs as long as mdb, so it holds the folder for mdb.
     const profile = claimProfile(profileBase());
@@ -256,10 +263,10 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
     stopped = () => child.exitCode !== null;
     stop = () => child.kill("SIGTERM");
   }
-  void deliverQueued(paneId, queue, stopWaiting, stopped);
+  void deliverQueued(paneId, queue, stopWaiting, stopped, daemonWait);
   if (!content || !token) return exited;
   // Say why only after pixel gives the terminal back.
-  const sent = await sendWhenStarted(token, launch, content, stopped);
+  const sent = await sendWhenStarted(token, launch, content, stopped, daemonWait);
   const problem = sent && "problem" in sent ? sent.problem : null;
   delivered = !problem;
   if (problem) stop();
@@ -278,11 +285,13 @@ async function deliverQueued(
   queue: Queue | null,
   stopWaiting: () => void,
   stopped: () => boolean,
+  openedAt: (() => number | null) | null,
 ): Promise<void> {
   const socket = instanceSocket(process.env, paneId);
   const registered = () => listInstances().some((instance) => instance.socket === socket);
-  const deadline = Date.now() + QUEUE_GIVE_UP_MS;
-  while (!stopped() && Date.now() < deadline && !registered()) await sleep(100);
+  const begun = Date.now();
+  const deadline = () => (openedAt?.() ?? (openedAt ? Date.now() : begun)) + QUEUE_GIVE_UP_MS;
+  while (!stopped() && Date.now() < deadline() && !registered()) await sleep(100);
   if (stopped() || !registered()) return stopWaiting();
   // Until the kept documents are in the pane, later documents go through the queue too, in order.
   await queue?.deliverTo(socket);
@@ -304,7 +313,9 @@ function pixelBin(): string {
 async function openInDaemon(
   pane: Omit<OpenPane, "type" | "protocol">,
   stdin: { sent(): boolean; resend(): void } = { sent: () => false, resend: () => {} },
-): Promise<number | { stopped(): boolean; exited: Promise<number>; stop(): void }> {
+): Promise<
+  number | { stopped(): boolean; openedAt(): number | null; exited: Promise<number>; stop(): void }
+> {
   const path = daemonSocket();
   const first = await connectOrStart(path);
   if (!first)
@@ -318,6 +329,7 @@ async function openInDaemon(
   let stopping = false;
   // The daemon of this connection showed the pane. Then a move comes from a different CLI.
   let opened = false;
+  let openedAt: number | null = null;
   let current = first;
   const exited = new Promise<number>((done) => {
     const finish = (code: number) => {
@@ -329,12 +341,15 @@ async function openInDaemon(
       let moved = false;
       // A move that answers this open-pane comes from this CLI: it starts the new daemon.
       opened = false;
+      openedAt = null;
       onMessages(socket, (message) => {
         if (message.type === "closed") finish(message.code);
         else if (message.type === "error") finish(fail(`mdb: ${message.message}`));
         else if (message.type === "snapshot") snapshot = message.snapshot;
-        else if (message.type === "opened") opened = true;
-        else if (message.type === "move") moved = true;
+        else if (message.type === "opened") {
+          opened = true;
+          openedAt = Date.now();
+        } else if (message.type === "move") moved = true;
       });
       socket.on("close", async () => {
         if (finished) return;
@@ -369,6 +384,7 @@ async function openInDaemon(
   send(first, { type: "open-pane", protocol: DAEMON_PROTOCOL, ...pane });
   return {
     stopped: () => finished,
+    openedAt: () => openedAt,
     exited,
     stop: () => {
       stopping = true;
@@ -497,11 +513,14 @@ async function sendWhenStarted(
   launch: Launch,
   content: StdinContent,
   stopped: () => boolean,
+  openedAt: (() => number | null) | null = null,
 ): Promise<{ reply: Record<string, unknown> } | { problem: string } | null> {
-  let deadline = Date.now() + REGISTER_TIMEOUT_MS;
+  const limit = openedAt ? DAEMON_REGISTER_MS : REGISTER_TIMEOUT_MS;
+  let deadline = Date.now() + limit;
   let told = false;
   while (Date.now() < deadline) {
     if (stopped()) return null;
+    if (openedAt) deadline = (openedAt() ?? Date.now()) + limit;
     // A new pane can wait for its size until the terminal shows it, with no time limit.
     const waiting = listWaiting().find((found) => found.token === token);
     if (waiting && stillWaits(waiting)) {
@@ -524,7 +543,7 @@ async function sendWhenStarted(
     }
     await sleep(100);
   }
-  return { problem: `mdb: mdb did not start within ${REGISTER_TIMEOUT_MS / 1000}s` };
+  return { problem: `mdb: mdb did not start within ${limit / 1000}s` };
 }
 
 function openMessage(launch: Launch, content: StdinContent | null, token: string | null = null) {
