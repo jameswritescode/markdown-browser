@@ -3,7 +3,15 @@
 // ids and their tabs, and with no files left behind. Uses its own state folder, so it never uses
 // the daemon of your panes. Usage: node scripts/stress.mjs [--panes <n>] [--rounds <n>]
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sendControl } from "../src/core/control.ts";
@@ -148,15 +156,23 @@ async function check(step, ids, paneTtys) {
   const left = leftovers();
   if (left.length) {
     problem(`${step}: files left in the instance folder: ${left.join(" ")}`);
-    for (const name of left.filter((name) => name.endsWith(".waiting"))) {
-      const record = readFileSync(join(instances, name), "utf8");
-      let ps = "";
+    const ps = (pid) => {
       try {
-        ps = execFileSync("ps", ["-o", "stat=,etime=,command=", "-p", JSON.parse(record).pid], {
+        return execFileSync("ps", ["-o", "stat=,etime=,command=", "-p", String(pid)], {
           encoding: "utf8",
         }).trim();
-      } catch {}
-      log(`  ${name}: ${record} ${ps}`);
+      } catch {
+        return "(no process)";
+      }
+    };
+    for (const name of left.filter((name) => name.endsWith(".waiting"))) {
+      const record = readFileSync(join(instances, name), "utf8");
+      log(`  ${name}: ${record} ${ps(JSON.parse(record).pid)}`);
+    }
+    // A queue socket with no waiting record: tell if its mdb still runs, and when the file came.
+    for (const name of left.filter((name) => name.endsWith(".queue.sock"))) {
+      const made = statSync(join(instances, name)).mtime.toISOString();
+      log(`  ${name}: made ${made}, ${ps(name.split(".")[0])}`);
     }
   }
   if (existsSync(`${daemonSock}.starting`)) problem(`${step}: the start lock is left`);
