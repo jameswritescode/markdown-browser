@@ -73,3 +73,17 @@ test("the queue socket of a waiting mdb that stopped is removed with its record"
   expect(listWaiting(env)).toEqual([]);
   expect(existsSync(socket)).toBe(false);
 });
+
+test("a queue socket of an mdb that stopped is removed, also when its record is gone", () => {
+  const dir = instancesDir(env);
+  mkdirSync(dir, { recursive: true });
+  const dead = spawnSync("true").pid!;
+  const left = join(dir, `${dead}.queue.sock`);
+  // A live mdb makes its queue socket before its record.
+  const live = join(dir, `${process.pid}.queue.sock`);
+  writeFileSync(left, "");
+  writeFileSync(live, "");
+  expect(listWaiting(env)).toEqual([]);
+  expect(existsSync(left)).toBe(false);
+  expect(existsSync(live)).toBe(true);
+});

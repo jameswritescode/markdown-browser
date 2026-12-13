@@ -1,6 +1,6 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { instancesDir, readRecords, writeRecord } from "./registry.ts";
+import { alive, instancesDir, readRecords, writeRecord } from "./registry.ts";
 
 /**
  * An mdb that waits for its pane before it starts, for example a new Rex pane that waits for its
@@ -49,11 +49,25 @@ export function markWaiting(
   };
 }
 
+const QUEUE_SOCKET = /^(\d+)\.queue\.sock$/;
+
 export function listWaiting(env: NodeJS.ProcessEnv = process.env): WaitingInfo[] {
   // An mdb that stopped before its pane started leaves its queue socket.
-  return readRecords<WaitingInfo>(env, WAITING, (info) => {
+  const found = readRecords<WaitingInfo>(env, WAITING, (info) => {
     if (info?.socket) rmSync(info.socket, { force: true });
   });
+  // A record can go before its socket, for example when a reader cannot read it. The name of a
+  // queue socket gives the process id, so the socket of a stopped mdb goes too.
+  const dir = instancesDir(env);
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {}
+  for (const name of names) {
+    const pid = QUEUE_SOCKET.exec(name)?.[1];
+    if (pid && !alive(Number(pid))) rmSync(join(dir, name), { force: true });
+  }
+  return found;
 }
 
 /** True while the pane waits for the terminal. A ready pane starts now, so time counts again. */
