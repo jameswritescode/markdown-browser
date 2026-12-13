@@ -53,7 +53,7 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 
 - `test/page/page.ts` gives `openPage`. `openPage` starts the Electron of pixel with `src/dev/page-harness.ts`, and gives a `Page` object.
 - The harness opens the page with `src/dev/page-driver.ts`. The harness reads one command on each stdin line, and writes the result on stdout.
-- `src/dev/page-preload.ts` adds a small `window.pixel` stand-in to the real preload. The stand-in gives the page a terminal theme.
+- `src/dev/page-preload.ts` adds a small `window.pixel` stand-in to the real preload. The stand-in gives the page a terminal theme. It also adds `window.mdbTest.changed(path)`, which sends the page a change event for `path` at once, as the main process does when a file or a stdin document changes.
 - `test/page/setup.ts` bundles the harness and the preload before the tests start.
 - Each test starts its own window. Thus a test does not get the state of a different test. Call `page.close()` after each test.
 - Each Electron gets its own user data folder in `build/page-data/`. Electron processes that share one folder share one disk cache, and they can crash.
@@ -95,6 +95,7 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 - **Do not expect values that change from run to run**, for example relative times ("2d ago"), absolute paths, or images from the web. Return only the stable part.
 - **Find the front tab.** The page can have many tabs. The front tab is `.tab-pane:not(.background)`. The visible reader is `.reader:not([hidden])`, and the visible finder is `.finder:not([hidden])`.
 - **Send a document from "outside".** `window.mdbRemote.open({ path, root, heading, mode })` does the same thing as an `mdb` command that uses an open mdb. It returns `{ heading, result }`. Build absolute paths from `location.pathname`. For an example, read `test/page/remote.test.ts`.
+- **Send a change at a set time.** The main process can send a change event before or after the reply to a call. To test an order, call `window.mdbTest.changed(path)` at that time, for example from a `MutationObserver`. For an example, read `test/page/stdin.test.ts`.
 - **Make page helpers once.** An `eval` can make an object on `window`, and later calls can use it. `test/page/tabs.test.ts` makes `window.T`.
 - **Look at the screenshots** in `build/page/`. An `expect` value does not show if the page looks wrong.
 

@@ -1,4 +1,4 @@
-import { contextBridge } from "@zenbu-labs/pixel/electron";
+import { contextBridge, ipcRenderer } from "@zenbu-labs/pixel/electron";
 import "../main/preload.ts";
 
 const flag = process.argv.find((arg) => arg.startsWith("--mdb-page-theme="));
@@ -8,4 +8,9 @@ contextBridge.exposeInMainWorld("pixel", {
   theme: () => theme,
   onTheme: () => () => {},
   quit: () => {},
+});
+
+// Lets a page test send a change event at a set time, as the main process can.
+contextBridge.exposeInMainWorld("mdbTest", {
+  changed: (path: string) => ipcRenderer.emit("mdb:changed", {}, path),
 });

@@ -37,6 +37,8 @@ const OUTLINE_MAX_LEVEL = 3;
 const FIND_HIGHLIGHT = "mdb-find";
 const FIND_CURRENT_HIGHLIGHT = "mdb-find-current";
 
+const noop = () => {};
+
 export function mountReader(host: HTMLElement, opts: ReaderOptions) {
   const root = el("div", "reader");
   const outline = el("nav", "outline");
@@ -296,11 +298,11 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     opts.onState();
   };
 
-  const render = async (
+  const renderNow = async (
     path: string,
     keep: Keep,
     anchor: string | null,
-    heading: string | null = null,
+    heading: string | null,
   ): Promise<boolean | null> => {
     const seq = ++renderSeq;
     rendering++;
@@ -349,6 +351,23 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     return headingFound;
   };
 
+  /** The render that runs now, so that a change can wait for it. */
+  let pending: { path: string; done: Promise<void> } | null = null;
+  const render = (
+    path: string,
+    keep: Keep,
+    anchor: string | null,
+    heading: string | null = null,
+  ) => {
+    const run = renderNow(path, keep, anchor, heading);
+    const entry = { path, done: run.then(noop, noop) };
+    pending = entry;
+    void entry.done.then(() => {
+      if (pending === entry) pending = null;
+    });
+    return run;
+  };
+
   const open = async (
     path: string,
     anchor: string | null = null,
@@ -395,6 +414,10 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     if (root.hidden || history.current?.path !== path) return;
     // The user saw the change if the tab was in front when it came, not when the render ended.
     const unseen = !opts.isActive();
+    // A render of the document can run now, for example an open at a heading. A new render
+    // would replace it, and the open would lose its heading. So the change waits for it.
+    while (pending?.path === path) await pending.done;
+    if (root.hidden || history.current?.path !== path) return;
     await render(path, scroller.scrollTop, null);
     if (unseen) opts.onReload(path);
   });
