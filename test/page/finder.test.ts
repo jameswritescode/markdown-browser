@@ -41,17 +41,19 @@ test("the finder filters by name, searches the text, and opens the selected file
 
 test("the mouse selects the row under it, also after a key moves the selection", async () => {
   await open();
+  // The page handles a mouse move or a key some time after the driver sends it.
   await page.hover(".row:nth-child(2)");
-  expect(await selected()).toBe(1);
+  await expect.poll(selected).toBe(1);
   await page.key("Down");
+  await expect.poll(selected).toBe(2);
   await sleep(300);
   await page.hover(".row:nth-child(2)");
-  expect(await selected()).toBe(2);
+  await expect.poll(selected).toBe(2);
   await page.key("Up");
   await page.key("Up");
   await expect.poll(selected).toBe(0);
   await page.hover(".row:nth-child(3)");
-  expect(await selected()).toBe(2);
+  await expect.poll(selected).toBe(2);
 });
 
 test("the finder keys work when the query field does not have the focus", async () => {
