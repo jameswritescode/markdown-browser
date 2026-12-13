@@ -54,7 +54,7 @@ Run `pnpm smoke` too when you change the main process, the CLI, or the build.
   - `src/page` has no Node access. It uses only the `window.mdb` bridge (`MdbBridge` in `src/shared/types.ts`).
   - If page code has logic that you can test alone, put it in its own module without DOM calls, for example `src/page/tab-route.ts`.
 - **Remember that the page has many tabs.** Each tab has a finder and a reader. Code in a finder or a reader must check `isActive()` before it handles keys or paints shared state such as `CSS.highlights`. Read the "Tabs" part of the architecture document.
-- **Keep the agent skill up to date.** When you change the `mdb` command, its options, or what it prints, also change `skill/SKILL.md`, the `USAGE` text in `src/cli/main.ts`, and `docs/usage.md` (the command and key reference). Change the README too if its quick start changes. The skill tells other agents how to use mdb.
+- **Keep the agent skill up to date.** When you change the `mdb` command, its options, or what it prints, also change `skill/SKILL.md`, the `USAGE` text in `src/cli/usage.ts`, and `docs/usage.md` (the command and key reference). Change the README too if its quick start changes. The skill tells other agents how to use mdb.
 
 ## Documentation
 

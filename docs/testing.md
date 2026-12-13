@@ -26,6 +26,8 @@ The unit tests use vitest. They are in `test/`, one file for each module. Fixtur
 
 Write a unit test when the code does not need the DOM or Electron. If page code has logic that you can test alone, put the logic in its own module without DOM calls. For example, `src/page/tab-route.ts` and `src/page/tab-labels.ts` are pure modules, and `test/tab-route.test.ts` and `test/tab-labels.test.ts` test them.
 
+Code that starts a process can take the start as an option. For example, `openInDaemon` (`src/cli/daemon-client.ts`) takes a `start` function. `test/daemon-client.test.ts` gives it a fake daemon on a socket in a temporary folder. Thus the test can crash the daemon and move the pane, with no Electron.
+
 ## Page tests
 
 The page tests use vitest. They are in `test/page/`. Each test opens the real mdb page in an offscreen Electron window, with the real preload and the real IPC handlers. Thus scan, search, render, links, and file watching are real. The test pushes keys, clicks, and runs JavaScript in the page, and checks the results with `expect`.
