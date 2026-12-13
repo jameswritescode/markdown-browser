@@ -58,12 +58,26 @@ const problem = (line) => {
 
 let ptys = 0;
 /** Runs a shell command in a new pseudo-terminal of 120x40. */
-const pty = (command) =>
-  spawn(
-    "script",
-    ["-q", join(outDir, `pty-${ptys++}.out`), "sh", "-c", `stty cols 120 rows 40; ${command}`],
-    { stdio: "ignore", detached: true, env },
-  );
+const pty = (command) => {
+  const out = join(outDir, `pty-${ptys++}.out`);
+  const child = spawn("script", ["-q", out, "sh", "-c", `stty cols 120 rows 40; ${command}`], {
+    stdio: "ignore",
+    detached: true,
+    env,
+  });
+  child.out = out;
+  return child;
+};
+/** Logs what the mdb of each pane command that stopped printed. */
+const logStopped = (children) => {
+  for (const child of children.filter((found) => found.exitCode !== null)) {
+    const text = existsSync(child.out) ? readFileSync(child.out, "utf8") : "";
+    const lines = text.split(/\r?\n/).filter((line) => line.includes("mdb: "));
+    log(
+      `  ${basename(child.out)} stopped (${child.exitCode}): ${lines.join(" | ") || "no mdb line"}`,
+    );
+  }
+};
 const mdb = `node '${join(root, "bin", "mdb.js")}'`;
 const docs = ["docs/usage.md", "docs/architecture.md", "docs/testing.md", "README.md"];
 const paneCommand = (i) =>
@@ -149,7 +163,10 @@ async function check(step, ids, paneTtys) {
   if (running.length !== 1)
     problem(`${step}: ${running.length} daemons run: ${running.join(", ")}`);
   const dead = paneTtys.filter((child) => child.exitCode !== null).length;
-  if (dead) problem(`${step}: ${dead} pane commands stopped`);
+  if (dead) {
+    problem(`${step}: ${dead} pane commands stopped`);
+    logStopped(paneTtys);
+  }
   // Give the files of a step a moment to go. An mdb command removes the files of a stopped mdb.
   await sleep(500);
   listWaiting(stateEnv);
@@ -247,7 +264,10 @@ if (daemon === null) {
       }
       daemon = await settle(PANES, daemon);
     }
-    if (daemon === null) break;
+    if (daemon === null) {
+      logStopped(panes);
+      break;
+    }
     await sleep(2500);
     await check(`round ${round + 1} (${step})`, ids, panes);
     await Promise.all(
