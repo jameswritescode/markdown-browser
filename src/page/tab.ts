@@ -1,3 +1,4 @@
+import type { TabSnapshot } from "../shared/types.ts";
 import { el } from "./dom.ts";
 import { mountFinder } from "./finder.ts";
 import { mountReader } from "./reader.ts";
@@ -94,6 +95,15 @@ export function createTab(host: HTMLElement, startRoot: string, hooks: TabHooks)
     showFinder,
     goToHeading: (heading: string) => reader.goToHeading(heading),
     historyPaths: () => reader.historyPaths(),
+    snapshot(): TabSnapshot {
+      return { root, finder: reader.currentPath() === null, ...reader.snapshot() };
+    },
+    /** Takes the history of a snapshot, and shows its document or the file list. */
+    async restore(snapshot: TabSnapshot) {
+      const show = !snapshot.finder && snapshot.history.length > 0;
+      await reader.restore(snapshot.history, snapshot.index, show);
+      if (!show) await showFinder();
+    },
     reload: () => reader.reload(),
     /** Gives the tab a new folder. Its finder is made again for that folder. */
     setRoot(next: string) {

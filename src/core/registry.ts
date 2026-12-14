@@ -1,4 +1,13 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
@@ -27,26 +36,37 @@ export function instancesDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(base, "mdb", "instances");
 }
 
-export function instanceSocket(env: NodeJS.ProcessEnv = process.env): string {
-  return join(instancesDir(env), `${process.pid}.sock`);
+/**
+ * The control socket of a pane. `id` names the record and the socket. It is the process id when
+ * the process shows one pane, and is different for each pane when one process shows many.
+ */
+export function instanceSocket(
+  env: NodeJS.ProcessEnv = process.env,
+  id = String(process.pid),
+): string {
+  return join(instancesDir(env), `${id}.sock`);
 }
 
 export function registerInstance(
-  { tab, token }: { tab: string | null; token: string | null },
+  {
+    tab,
+    token,
+    id = String(process.pid),
+  }: { tab: string | null; token: string | null; id?: string },
   env: NodeJS.ProcessEnv = process.env,
 ): InstanceInfo & { withdraw(): void } {
   const dir = instancesDir(env);
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${process.pid}.json`);
+  const file = join(dir, `${id}.json`);
   const info: InstanceInfo = {
     pid: process.pid,
-    socket: instanceSocket(env),
+    socket: instanceSocket(env, id),
     tab,
     token,
     protocol: PROTOCOL,
     startedAt: Date.now(),
   };
-  writeFileSync(file, JSON.stringify(info));
+  writeRecord(file, info);
   return {
     ...info,
     withdraw() {
@@ -56,7 +76,8 @@ export function registerInstance(
   };
 }
 
-function alive(pid: number): boolean {
+/** True when a process with this id runs. */
+export function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -67,8 +88,59 @@ function alive(pid: number): boolean {
 
 export function listInstances(env: NodeJS.ProcessEnv = process.env): InstanceInfo[] {
   return readRecords<InstanceInfo>(env, ".json", (info) => {
-    if (info?.socket) rmSync(info.socket, { force: true });
+    // A pane keeps its id when it moves to a new daemon. The new daemon can already listen on the
+    // socket of the dead record: its socket is newer than the dead record.
+    if (info?.socket) removeIfOlder(info.socket, info.startedAt);
   }).sort((a, b) => b.startedAt - a.startedAt);
+}
+
+/** Removes `file` if it is not newer than `time`. It moves aside first, as in `removeRecord`. */
+function removeIfOlder(file: string, time: number): void {
+  const aside = `${file}.${process.pid}.gone`;
+  try {
+    renameSync(file, aside);
+  } catch {
+    return;
+  }
+  try {
+    if (statSync(aside).mtimeMs > time) linkSync(aside, file);
+  } catch {}
+  rmSync(aside, { force: true });
+}
+
+/** Writes a record in one step. A reader must never see a half-written record. */
+export function writeRecord(file: string, record: unknown): void {
+  const temporary = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(record));
+  renameSync(temporary, file);
+}
+
+/**
+ * Removes the record in `file` that was read as `seen`, if the file still has that record. A
+ * different process can write a new record with the same name after the read.
+ */
+export function removeRecord(file: string, seen: { pid: number } | null): boolean {
+  const aside = `${file}.${process.pid}.gone`;
+  try {
+    renameSync(file, aside);
+  } catch {
+    return false;
+  }
+  let now: { pid?: unknown } | null = null;
+  try {
+    now = JSON.parse(readFileSync(aside, "utf8")) as { pid?: unknown };
+  } catch {}
+  // A record that the reader could not read can have been half written by a live process.
+  const kept = seen ? now?.pid !== seen.pid : typeof now?.pid === "number" && alive(now.pid);
+  if (kept) {
+    try {
+      linkSync(aside, file);
+    } catch {}
+    rmSync(aside, { force: true });
+    return false;
+  }
+  rmSync(aside, { force: true });
+  return true;
 }
 
 /**
@@ -95,10 +167,7 @@ export function readRecords<T extends { pid: number }>(
       info = JSON.parse(readFileSync(file, "utf8")) as T;
     } catch {}
     if (info && typeof info.pid === "number" && alive(info.pid)) found.push(info);
-    else {
-      rmSync(file, { force: true });
-      removed(info);
-    }
+    else if (removeRecord(file, info)) removed(info);
   }
   return found;
 }

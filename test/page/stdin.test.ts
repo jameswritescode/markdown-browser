@@ -100,3 +100,37 @@ test("stdin documents open in tabs, update in place, and go away when their tabs
       [true, false],
     ]);
 });
+
+test("a change that comes while a stdin document opens at a heading keeps the heading", async () => {
+  page = await openPage({ args: ["test/fixtures/pages/showcase.md"], height: 700 });
+  await expect.poll(() => page.eval("document.title")).toBe("Markdown showcase");
+  const doc = (step: string) =>
+    `# Draft\n\n${step} [usage](usage.md)\n\n${Array.from({ length: 80 }, (_, i) => `Paragraph ${i}.\n\n`).join("")}## Next steps\n\nMore.\n`;
+  await page.eval(
+    `window.U = { root: location.pathname.replace(/dist\\/page\\/index.html$/, '') + 'test/fixtures/pages', put: (text, heading) => window.mdbRemote.open({ path: 'stdin:title:Notes', root: U.root, heading, mode: 'tab', content: { key: 'stdin:title:Notes', text, title: 'Notes' } }) }, true`,
+  );
+  expect(
+    await page.eval(`U.put(${JSON.stringify(doc("One."))}, null).then((x) => x.result)`),
+  ).toEqual("tab");
+  await expect.poll(() => page.eval(`document.title`)).toEqual("Notes");
+  // The tab shows another document, so that the next open renders the stdin document again.
+  await page.eval(
+    `(document.querySelector('.tab-pane:not(.background) .markdown-body a[href="usage.md"]').click(), true)`,
+  );
+  await expect.poll(() => page.eval(`document.title`)).toEqual("mdb usage guide");
+  await page.eval(`(document.querySelectorAll('.tab')[0].click(), true)`);
+  await expect.poll(() => page.eval(`document.title`)).toEqual("Markdown showcase");
+  // The change comes after the open shows the tab, and before the render of the open ends. Electron
+  // does not keep the order of a change event and the reply to an invoke, so this can occur.
+  const result = await page.eval(
+    `(() => { const bar = document.querySelector('.tab').parentElement; const seen = new MutationObserver(() => { seen.disconnect(); window.mdbTest.changed('stdin:title:Notes'); }); seen.observe(bar, { subtree: true, attributes: true, childList: true }); return U.put(${JSON.stringify(doc("Two."))}, 'Next steps').then((x) => [x.result, x.heading]); })()`,
+  );
+  expect(result).toEqual(["updated", true]);
+  await expect
+    .poll(() =>
+      page.eval(
+        `(() => { const s = document.querySelector('.tab-pane:not(.background) .reader-scroll'); const h = [...s.querySelectorAll('h2')].find((e) => e.textContent.includes('Next steps')); const r = h.getBoundingClientRect().top - s.getBoundingClientRect().top; return [s.querySelector('.markdown-body p').textContent.startsWith('Two.'), r >= 0 && r < s.clientHeight]; })()`,
+      ),
+    )
+    .toEqual([true, true]);
+});

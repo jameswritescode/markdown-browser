@@ -9,6 +9,17 @@ const send = (message: object) => process.stdout.write(`${PREFIX}${JSON.stringif
 async function run(): Promise<void> {
   app.dock?.hide();
   const config = JSON.parse(process.argv[2] ?? "{}") as PageConfig;
+  const twin = config.twin
+    ? await openPage(
+        { ...config, args: config.twin },
+        {
+          console: (level, message) =>
+            send({ event: "console", level, message: `twin: ${message}` }),
+          gone: (reason) => send({ event: "gone", reason: `twin: ${reason}` }),
+          quit: () => send({ event: "twin-quit" }),
+        },
+      )
+    : null;
   const page = await openPage(config, {
     console: (level, message) => send({ event: "console", level, message }),
     gone: (reason) => send({ event: "gone", reason }),
@@ -22,7 +33,9 @@ async function run(): Promise<void> {
       const value =
         action === "clipboard"
           ? page.clipboard
-          : await (page[action] as (...a: unknown[]) => Promise<unknown>)(...args);
+          : action === "twin-eval"
+            ? await twin?.eval(args[0] as string)
+            : await (page[action] as (...a: unknown[]) => Promise<unknown>)(...args);
       send({ id, value: value ?? null });
     } catch (error) {
       send({ id, error: error instanceof Error ? error.message : String(error) });

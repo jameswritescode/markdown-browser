@@ -1,9 +1,10 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { instancesDir, listInstances } from "../src/core/registry.ts";
-import { listWaiting, longWait, markWaiting } from "../src/core/waiting.ts";
+import { listWaiting, longWait, markWaiting, stillWaits } from "../src/core/waiting.ts";
 
 let state: string;
 let env: NodeJS.ProcessEnv;
@@ -36,4 +37,53 @@ test("waiting records of dead processes are removed", () => {
   writeFileSync(dead, JSON.stringify({ pid: 999999, tab: "w:1", token: null, since: 1 }));
   expect(listWaiting(env)).toEqual([]);
   expect(existsSync(dead)).toBe(false);
+});
+
+test("a waiting mdb can give a socket that takes documents for it until it starts", () => {
+  const mark = markWaiting({ tab: "w:1", token: null, socket: "/s/q.sock" }, env);
+  expect(listWaiting(env)[0]).toMatchObject({ tab: "w:1", socket: "/s/q.sock" });
+  mark.withdraw();
+});
+
+test("a pane that is ready, but not registered yet, is not a long wait", () => {
+  const mark = markWaiting({ tab: "w:1", token: null, socket: "/s/q.sock" }, env);
+  mark.ready();
+  const [info] = listWaiting(env);
+  expect(info).toMatchObject({ ready: true, socket: "/s/q.sock" });
+  expect(longWait(info!, info!.since + 10_000)).toBe(false);
+  mark.withdraw();
+});
+
+test("a pane that is ready does not hold back the time limit of the CLI that opened it", () => {
+  const info = { pid: 1, tab: null, token: "t", since: 0 };
+  expect(stillWaits(info)).toBe(true);
+  expect(stillWaits({ ...info, ready: true })).toBe(false);
+});
+
+test("the queue socket of a waiting mdb that stopped is removed with its record", () => {
+  const dir = instancesDir(env);
+  const socket = join(dir, "1.queue.sock");
+  const dead = spawnSync("true").pid!;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, `${dead}.waiting`),
+    JSON.stringify({ pid: dead, tab: null, token: null, since: 0, socket }),
+  );
+  writeFileSync(socket, "");
+  expect(listWaiting(env)).toEqual([]);
+  expect(existsSync(socket)).toBe(false);
+});
+
+test("a queue socket of an mdb that stopped is removed, also when its record is gone", () => {
+  const dir = instancesDir(env);
+  mkdirSync(dir, { recursive: true });
+  const dead = spawnSync("true").pid!;
+  const left = join(dir, `${dead}.queue.sock`);
+  // A live mdb makes its queue socket before its record.
+  const live = join(dir, `${process.pid}.queue.sock`);
+  writeFileSync(left, "");
+  writeFileSync(live, "");
+  expect(listWaiting(env)).toEqual([]);
+  expect(existsSync(left)).toBe(false);
+  expect(existsSync(live)).toBe(true);
 });

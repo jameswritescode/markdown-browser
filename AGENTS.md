@@ -33,6 +33,7 @@ Read these documents before you change code:
 | `pnpm lint`         | oxlint.                                                        |
 | `pnpm format`       | Formats all files with oxfmt. `pnpm format:check` only checks. |
 | `pnpm smoke [path]` | Starts the real mdb in a pseudo-terminal for 6 seconds.        |
+| `pnpm stress`       | Crashes and upgrades the mdb daemon of 6 panes, 6 times.       |
 | `node bin/mdb.js …` | Runs your copy of mdb. Run `pnpm build` first.                 |
 
 Before you commit, these must pass:
@@ -47,13 +48,13 @@ Run `pnpm smoke` too when you change the main process, the CLI, or the build.
 
 - **Write the test first.** For logic, write a unit test. For page behavior, write a page test in `test/page/`. Run it, and see it fail for the correct reason before you change the code. [docs/testing.md](docs/testing.md) tells you how.
 - **Look at the page.** After a page change, look at the screenshots in `build/page/`. An `expect` value does not show if the page looks wrong.
-- **Check terminal behavior live.** The page tests do not use the terminal. For panes, the control socket, terminal keys, and the right-click menu, test by hand with `node bin/mdb.js`. An mdb that is already open runs its old code. Close only the panes that you opened.
+- **Check terminal behavior live.** The page tests do not use the terminal. For panes, the control socket, terminal keys, and the right-click menu, test by hand with `node bin/mdb.js`. After `pnpm build`, the next `mdb` command moves the open panes to the new build. Close only the panes that you opened, and do not stop the mdb daemon: it shows the panes of other sessions too.
 - **Keep the layers apart.**
   - `src/core` has no Electron and no DOM imports. The CLI and the main process both use it.
   - `src/page` has no Node access. It uses only the `window.mdb` bridge (`MdbBridge` in `src/shared/types.ts`).
   - If page code has logic that you can test alone, put it in its own module without DOM calls, for example `src/page/tab-route.ts`.
 - **Remember that the page has many tabs.** Each tab has a finder and a reader. Code in a finder or a reader must check `isActive()` before it handles keys or paints shared state such as `CSS.highlights`. Read the "Tabs" part of the architecture document.
-- **Keep the agent skill up to date.** When you change the `mdb` command, its options, or what it prints, also change `skill/SKILL.md`, the `USAGE` text in `src/cli/main.ts`, and `docs/usage.md` (the command and key reference). Change the README too if its quick start changes. The skill tells other agents how to use mdb.
+- **Keep the agent skill up to date.** When you change the `mdb` command, its options, or what it prints, also change `skill/SKILL.md`, the `USAGE` text in `src/cli/usage.ts`, and `docs/usage.md` (the command and key reference). Change the README too if its quick start changes. The skill tells other agents how to use mdb.
 
 ## Documentation
 

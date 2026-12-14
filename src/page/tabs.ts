@@ -1,5 +1,5 @@
 import { isStdinKey } from "../shared/stdin-key.ts";
-import type { StartOptions } from "../shared/types.ts";
+import type { PaneSnapshot, StartOptions } from "../shared/types.ts";
 import { el } from "./dom.ts";
 import { stepMatch } from "./find.ts";
 import { createTab, type Tab } from "./tab.ts";
@@ -236,23 +236,76 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
     return { heading: opened.heading, result };
   };
 
+  const restoreNow = async (snapshot: PaneSnapshot) => {
+    for (const [key, doc] of Object.entries(snapshot.stdin ?? {}))
+      await window.mdb.putStdin(key, doc);
+    waiting = null;
+    const old = tabs.splice(0);
+    const kept = new Set(snapshot.tabs.flatMap((tab) => tab.history.map((entry) => entry.path)));
+    const gone = old
+      .flatMap((tab) => tab.historyPaths())
+      .filter((path) => isStdinKey(path) && !kept.has(path));
+    if (gone.length) window.mdb.forgetStdin([...new Set(gone)]);
+    for (const tab of old) tab.destroy();
+    changed.clear();
+    active = -1;
+    if (!snapshot.tabs.length) {
+      await add(start.root).showFinder();
+      return;
+    }
+    const made = snapshot.tabs.map((tab) => make(tab.root));
+    tabs.push(...made);
+    activate(Math.min(Math.max(snapshot.active, 0), tabs.length - 1));
+    await Promise.all(made.map((tab, i) => tab.restore(snapshot.tabs[i]!)));
+    sync();
+  };
+
   // One open at a time, so two pipes with the same title cannot make two tabs.
   let queue: Promise<unknown> = Promise.resolve();
+  let restoring = 0;
 
   return {
     async start() {
+      // The CLI that started this mdb sends the document next; it lands in this empty tab.
+      const waitIn = (tab: Tab | undefined) => {
+        if (!tab) return;
+        waiting = tab;
+        setTimeout(() => {
+          if (waiting === tab) stopWaiting();
+        }, WAIT_FOR_OPEN_MS);
+      };
+      if (start.snapshot) {
+        await this.restore(start.snapshot);
+        if (start.waitToken && start.snapshot.waiting !== undefined)
+          waitIn(tabs[start.snapshot.waiting]);
+        return;
+      }
       const first = add(start.root);
       if (start.openPath) await first.open(start.openPath, { heading: start.heading });
-      else if (start.waitToken) {
-        // The CLI that started this mdb sends the document next; it lands in this empty tab.
-        waiting = first;
-        setTimeout(() => {
-          if (waiting === first) stopWaiting();
-        }, WAIT_FOR_OPEN_MS);
-      } else await first.showFinder();
+      else if (start.waitToken) waitIn(first);
+      else await first.showFinder();
     },
     open(request: RemoteOpen): Promise<Opened> {
       const next = queue.then(() => openNow(request));
+      queue = next.catch(() => {});
+      return next;
+    },
+    /** The tabs, their history, and the scroll. The main process adds the stdin documents. */
+    /** Null while a restore runs: then the tabs are not complete. */
+    snapshot(): PaneSnapshot | null {
+      if (restoring > 0) return null;
+      const at = waiting ? tabs.indexOf(waiting) : -1;
+      return {
+        version: 1,
+        active,
+        tabs: tabs.map((tab) => tab.snapshot()),
+        ...(at >= 0 && { waiting: at }),
+      };
+    },
+    /** Replaces all tabs with the tabs of a snapshot. */
+    restore(snapshot: PaneSnapshot): Promise<void> {
+      restoring++;
+      const next = queue.then(() => restoreNow(snapshot)).finally(() => restoring--);
       queue = next.catch(() => {});
       return next;
     },

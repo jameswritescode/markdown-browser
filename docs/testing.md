@@ -26,6 +26,8 @@ The unit tests use vitest. They are in `test/`, one file for each module. Fixtur
 
 Write a unit test when the code does not need the DOM or Electron. If page code has logic that you can test alone, put the logic in its own module without DOM calls. For example, `src/page/tab-route.ts` and `src/page/tab-labels.ts` are pure modules, and `test/tab-route.test.ts` and `test/tab-labels.test.ts` test them.
 
+Code that starts a process can take the start as an option. For example, `openInDaemon` (`src/cli/daemon-client.ts`) takes a `start` function. `test/daemon-client.test.ts` gives it a fake daemon on a socket in a temporary folder. Thus the test can crash the daemon and move the pane, with no Electron.
+
 ## Page tests
 
 The page tests use vitest. They are in `test/page/`. Each test opens the real mdb page in an offscreen Electron window, with the real preload and the real IPC handlers. Thus scan, search, render, links, and file watching are real. The test pushes keys, clicks, and runs JavaScript in the page, and checks the results with `expect`.
@@ -53,7 +55,7 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 
 - `test/page/page.ts` gives `openPage`. `openPage` starts the Electron of pixel with `src/dev/page-harness.ts`, and gives a `Page` object.
 - The harness opens the page with `src/dev/page-driver.ts`. The harness reads one command on each stdin line, and writes the result on stdout.
-- `src/dev/page-preload.ts` adds a small `window.pixel` stand-in to the real preload. The stand-in gives the page a terminal theme.
+- `src/dev/page-preload.ts` adds a small `window.pixel` stand-in to the real preload. The stand-in gives the page a terminal theme. It also adds `window.mdbTest.changed(path)`, which sends the page a change event for `path` at once, as the main process does when a file or a stdin document changes.
 - `test/page/setup.ts` bundles the harness and the preload before the tests start.
 - Each test starts its own window. Thus a test does not get the state of a different test. Call `page.close()` after each test.
 - Each Electron gets its own user data folder in `build/page-data/`. Electron processes that share one folder share one disk cache, and they can crash.
@@ -69,11 +71,16 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 | `page.hover(selector)`       | Moves the mouse to the center of the element. Fails if the selector finds no element.        |
 | `page.scroll(700)`           | Scrolls the reader (or the page) down by the number of pixels.                               |
 | `page.eval(code)`            | Runs JavaScript in the page and gives the result. If the result is a promise, it waits.      |
+| `page.twinEval(code)`        | Runs JavaScript in the twin page (see `twin` below), as `page.eval` does.                    |
 | `page.shot("top")`           | Saves `top.png` and `top.txt` in `build/page/<test file>/`.                                  |
 | `page.clipboard()`           | Gives the text that the page copied with `window.mdb.copy`, in order.                        |
 | `page.log`                   | The console messages of the page, and `quit` when the page asked mdb to quit.                |
 
-`openPage` takes `args` (the `mdb` arguments), and also `cwd`, `width`, `height`, `theme`, and `background`. `args` are relative to `cwd`. The default `cwd` is the repository root.
+`openPage` takes `args` (the `mdb` arguments), and also `cwd`, `width`, `height`, `theme`, `background`, `twin`, and `snapshot`. `args` are relative to `cwd`. The default `cwd` is the repository root.
+
+`snapshot` puts a snapshot in the start options, as the daemon does after a crash. Its paths must be absolute.
+
+`twin` gives the `mdb` arguments of a second page in the same Electron process. Use `page.twinEval(code)` to run JavaScript in it. When the twin asks mdb to quit, `page.log` gets `twin-quit`. Use a twin to test two pages in one process, or to restore a snapshot into a new page.
 
 `test/page/page.ts` also gives `makeFiles`, `writeFile`, `removeFile`, and `sleep`. The paths are relative to the repository root.
 
@@ -90,6 +97,7 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 - **Do not expect values that change from run to run**, for example relative times ("2d ago"), absolute paths, or images from the web. Return only the stable part.
 - **Find the front tab.** The page can have many tabs. The front tab is `.tab-pane:not(.background)`. The visible reader is `.reader:not([hidden])`, and the visible finder is `.finder:not([hidden])`.
 - **Send a document from "outside".** `window.mdbRemote.open({ path, root, heading, mode })` does the same thing as an `mdb` command that uses an open mdb. It returns `{ heading, result }`. Build absolute paths from `location.pathname`. For an example, read `test/page/remote.test.ts`.
+- **Send a change at a set time.** The main process can send a change event before or after the reply to a call. To test an order, call `window.mdbTest.changed(path)` at that time, for example from a `MutationObserver`. For an example, read `test/page/stdin.test.ts`.
 - **Make page helpers once.** An `eval` can make an object on `window`, and later calls can use it. `test/page/tabs.test.ts` makes `window.T`.
 - **Look at the screenshots** in `build/page/`. An `expect` value does not show if the page looks wrong.
 
@@ -108,6 +116,8 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 | `remote.test.ts`       | A remote open with a heading, and a heading that does not match.                  |
 | `tabs.test.ts`         | Tabs: open, switch, the state of each tab, file changes, close, and quit.         |
 | `stdin.test.ts`        | Documents from stdin in tabs.                                                     |
+| `sessions.test.ts`     | Two pages in one process: start options, stdin documents, and quit.               |
+| `snapshot.test.ts`     | A snapshot of the tabs, a restore into a new page, and a start with a snapshot.   |
 | `copy-code.test.ts`    | The copy button of a code block.                                                  |
 | `wide.test.ts`         | The layout in a wide window.                                                      |
 | `showcase.test.ts`     | `docs/showcase.md`: diagrams, images, alerts, and code, with screenshots.         |
@@ -122,11 +132,23 @@ The smoke test starts the real `mdb` in a pseudo-terminal for 6 seconds. It repo
 
 - `alive after 6s`: mdb did not stop.
 - `kitty graphics sent`: mdb sent images to the terminal.
-- `log errors`: the number of errors in the pixel log (`~/.local/state/pixel/logs/`).
+- `log errors`: the number of errors in the logs of mdb: the daemon log, and the pixel log.
 
-All three must be good. The smoke test does not show the page. Use the page tests for that.
+All three must be good. The smoke test uses its own state folder, `build/smoke/state`. Thus it starts its own daemon, and never uses a daemon that shows your panes. It stops its daemon at the end. Run `MDB_DAEMON=0 pnpm smoke` to test mdb with its own Electron. The smoke test does not show the page. Use the page tests for that.
 
 The smoke test removes the `REX_`, `HERDR_`, and `TERM_PROGRAM` variables. Thus, in Rex, mdb does not wait for a Rex pane size in the pseudo-terminal. In herdr, pixel sends the frames to the pseudo-terminal, not to the herdr pane.
+
+## Stress test
+
+`pnpm stress` tests the mdb daemon with many panes. It takes about 3 minutes. It does these steps:
+
+1. It starts 6 panes at the same time in pseudo-terminals: files, folders, and stdin.
+2. It opens a marker tab in each pane.
+3. It crashes the daemon (`kill -9`), or it upgrades mdb (it makes `dist/main/main.js` newer, and starts one more pane). It does this 6 times. One crash comes while the panes come back from the crash before.
+4. After each step, it makes sure that all the panes are in one new daemon, with the same ids and their marker tabs. It also makes sure that no waiting record, queue socket, or lock is left.
+5. It closes all the panes, and makes sure that the daemon quits.
+
+Use `--panes <n>` and `--rounds <n>` to change the numbers, for example `node --no-warnings scripts/stress.mjs --panes 12`. The panes close on the third crash in 60 seconds, so the test waits between crashes. Like the smoke test, it uses its own state folder (`build/stress/state`), and never uses a daemon that shows your panes. Run it when you change the daemon, the registry, the queue, or the locks.
 
 ## Live checks
 
@@ -145,7 +167,9 @@ node bin/mdb.js - </dev/null                 # mdb: stdin is empty
 
 To check a pipe into mdb in the current pane, run `printf '# Hi\n' | node bin/mdb.js` in a shell pane, and make sure that the keys work. `cmux send-key` does not reach mdb. To quit mdb from a script, send the raw byte: `cmux send --surface <surface> $'\x03'`.
 
-Run `pnpm build` before these commands. An mdb that is already open uses its old code. Quit it with `ctrl+q`, or open a new pane with `--new`.
+To check the daemon, open two or more panes. Then make sure that one Electron shows all the panes (`pgrep -fl daemon.sock`), that `ctrl+q` closes only its own pane, that the daemon quits about 15 seconds after the last pane closes, that the panes come back with their tabs after `kill -9` of the daemon, and that an upgrade moves the panes. To check an upgrade, run `pnpm build` (or `touch dist/main/main.js`), and then open one more pane. Do not stop the daemon with `kill` if it shows panes that you did not open: use a separate state folder (`XDG_STATE_HOME`) for such tests. The daemon writes to `~/.local/state/mdb/daemon.log`.
+
+Run `pnpm build` before these commands. The daemon moves the open panes to your new build when the next `mdb` command runs. With `MDB_DAEMON=0`, an mdb that is already open uses its old code: quit it with `ctrl+q`, or open a new pane with `--new`.
 
 In cmux, an agent can find and close the test pane:
 
@@ -172,18 +196,18 @@ Do not close panes that you did not open.
 
 ### Find the mdb that you opened
 
-Other mdb processes can run on the computer, for example in a different Rex session or a different cmux workspace. Each mdb writes a record in `~/.local/state/mdb/instances/` (or in `$XDG_STATE_HOME/mdb/instances/`). The record gives the `pid` of mdb and its `tab`. The newest record is not always your mdb. Thus, do not use the newest record. Do these steps:
+Other mdb processes can run on the computer, for example in a different Rex session or a different cmux workspace. Each mdb writes a record in `~/.local/state/mdb/instances/` (or in `$XDG_STATE_HOME/mdb/instances/`). The record gives the `pid` of mdb and its `tab`. The `pid` is the process of the Electron. All the panes of the daemon have the `pid` of the daemon. The name of the record is the process id of the `mdb` command in the pane. The newest record is not always your mdb. Thus, do not use the newest record. Do these steps:
 
 1. Before you open the pane, list the records.
 2. Open the pane.
-3. List the records again. Find the record that has a new `pid` and the `tab` of your pane.
+3. List the records again. Find the new record that has the `tab` of your pane.
 
 ```sh
 dir="${XDG_STATE_HOME:-$HOME/.local/state}/mdb/instances"
 ls "$dir"/*.json                       # before
 node bin/mdb.js docs/showcase.md --split right --new
 ls "$dir"/*.json                       # after: find the new file
-cat "$dir"/<pid>.json                  # make sure that "tab" is your tab
+cat "$dir"/<new record>.json           # make sure that "tab" is your tab
 ```
 
 The `tab` is different in each terminal:

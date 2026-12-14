@@ -1,0 +1,182 @@
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  createRoot,
+  makeTheme,
+  type Root,
+  useTerminalColors,
+  WebView,
+  type WebViewHandle,
+} from "@zenbu-labs/pixel";
+import type { WebContents } from "@zenbu-labs/pixel/electron";
+import { useEffect, useState } from "react";
+import type { StartOptions } from "../shared/types.ts";
+import { ContextMenu, type MenuItem } from "./context-menu.tsx";
+import { attachIpc } from "./ipc.ts";
+import { lockNavigation, resetZoomOnLoad } from "./navigation.ts";
+import { oncePerValue } from "./once-per-value.ts";
+
+const PAGE_URL = pathToFileURL(join(__dirname, "..", "page", "index.html")).href;
+const PRELOAD = join(__dirname, "preload.js");
+const COPY_SHORTCUT = process.platform === "darwin" ? "cmd+c" : "ctrl+shift+c";
+
+interface PageMenu {
+  x: number;
+  y: number;
+  selectionText: string;
+  linkURL: string;
+}
+
+function menuItems(menu: PageMenu): MenuItem[] {
+  const items: MenuItem[] = [];
+  if (menu.selectionText)
+    items.push({ id: "copy", label: "Copy", enabled: true, shortcut: COPY_SHORTCUT });
+  if (menu.linkURL)
+    items.push({ id: "copy-link", label: "Copy link address", enabled: true, shortcut: "" });
+  return items;
+}
+
+export interface PaneOptions {
+  /** The terminal device of the pane. pixel uses its own terminal when this is missing. */
+  tty?: string;
+  cwd?: string;
+  /** The environment of the pane, where pixel finds the terminal and the render options. */
+  env?: Record<string, string>;
+  /** The most frames each second for this pane. */
+  fps?: number | null;
+  /** The page can take a document from outside. */
+  ready?(pane: Pane): void;
+  /**
+   * The pane stopped. Without this, a stopped pane quits the app, as pixel does for its only root.
+   */
+  exit?(code: number): void;
+}
+
+/** One mdb page in one terminal pane: a pixel root, its page, and the IPC state of the page. */
+export interface Pane {
+  root: Root;
+  /** The page, or null before the page starts. */
+  contents(): WebContents | null;
+  stop(): void;
+}
+
+export function openPane(options: StartOptions, config: PaneOptions = {}): Pane {
+  let view: WebViewHandle | null = null;
+  let closeMenu: (() => void) | null = null;
+  let detachIpc: (() => void) | null = null;
+
+  async function copySelection(): Promise<void> {
+    const text = (await view?.webContents.executeJavaScript("getSelection().toString()")) as
+      | string
+      | undefined;
+    if (text) root.setClipboard(text);
+  }
+
+  const root = createRoot({
+    name: "mdb",
+    ...(config.tty && { tty: config.tty }),
+    ...(config.cwd && { cwd: config.cwd }),
+    ...(config.env && { sessionEnv: config.env }),
+    // pixel zooms the page when the terminal's cell size changes, as for a font zoom. A Rex pane
+    // that gets its real size after mdb starts looks like one, and the page becomes about 2.3 times
+    // too large. mdb keeps the page at zoom 1, as it does when the page loads.
+    onResize: () => view?.webContents.setZoomFactor(1),
+    onKey(event) {
+      if (event.kind !== "press") return false;
+      if (closeMenu) {
+        closeMenu();
+        if (event.key === "escape") return true;
+      }
+      if (event.mods.ctrl && (event.key === "c" || event.key === "q")) {
+        pane.stop();
+        return true;
+      }
+      if (event.mods.super && event.key === "c") {
+        void copySelection();
+        return true;
+      }
+      return false;
+    },
+    ...(config.exit && {
+      onExit: (code: number) => {
+        detachIpc?.();
+        config.exit?.(code);
+      },
+    }),
+  });
+
+  const pane: Pane = {
+    root,
+    contents: () => view?.webContents ?? null,
+    stop: () => root.stop(),
+  };
+
+  if (options.background === "transparent") root.setClearColor([0, 0, 0, 0]);
+  if (config.fps) root.setRender({ maxFps: config.fps });
+
+  // Each render gives the ref again. A new session there would lose the stdin documents and the
+  // watchers of the page.
+  const setUpPage = oncePerValue((contents: WebContents) => {
+    lockNavigation(contents, PAGE_URL);
+    resetZoomOnLoad(contents);
+    detachIpc?.();
+    detachIpc = attachIpc(options, contents, {
+      copy: (text) => root.setClipboard(text),
+      quit: () => pane.stop(),
+      ready: () => config.ready?.(pane),
+    });
+  });
+
+  function App() {
+    const [menu, setMenu] = useState<PageMenu | null>(null);
+    const theme = makeTheme(useTerminalColors());
+    const items = menu ? menuItems(menu) : [];
+    const menuOpen = items.length > 0;
+    useEffect(() => {
+      closeMenu = menuOpen ? () => setMenu(null) : null;
+    }, [menuOpen]);
+    return (
+      <>
+        <WebView
+          ref={(handle: WebViewHandle | null) => {
+            view = handle;
+            setUpPage(handle?.webContents ?? null);
+          }}
+          src={PAGE_URL}
+          preload={PRELOAD}
+          autoFocus
+          onOpenWindow="deny"
+          browserWindowOptions={{ transparent: true, backgroundColor: "#00000000" }}
+          style={{ width: "100%", height: "100%" }}
+          onContextMenu={(params) =>
+            setMenu({
+              x: params.x * root.displayScale,
+              y: params.y * root.displayScale,
+              selectionText: params.selectionText.trim(),
+              linkURL: params.linkURL,
+            })
+          }
+        />
+        {menu && menuOpen && (
+          <ContextMenu
+            x={menu.x}
+            y={menu.y}
+            bounds={{ width: root.info.width, height: root.info.height }}
+            items={items}
+            rem={root.info.basePx}
+            theme={theme}
+            onAction={(id) => {
+              if (id === "copy") root.setClipboard(menu.selectionText);
+              if (id === "copy-link") root.setClipboard(menu.linkURL);
+              setMenu(null);
+            }}
+            onClose={() => setMenu(null)}
+          />
+        )}
+      </>
+    );
+  }
+
+  root.render(<App />);
+  return pane;
+}

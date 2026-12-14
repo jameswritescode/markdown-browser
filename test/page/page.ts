@@ -57,11 +57,13 @@ export interface Page {
   scroll(pixels: number): Promise<void>;
   /** Runs the code in the page and gives its result. A promise is resolved first. */
   eval<T = unknown>(code: string): Promise<T>;
+  /** Runs the code in the twin page (`twin` in the options). */
+  twinEval<T = unknown>(code: string): Promise<T>;
   /** Saves `<name>.png` and `<name>.txt` in `build/page/<test file>/`. */
   shot(name: string): Promise<void>;
   /** The text that the page copied, in order. */
   clipboard(): Promise<string[]>;
-  /** Console messages, and `quit` when the page asked mdb to quit. */
+  /** Console messages, `quit` when the page asked mdb to quit, and `twin-quit` for the twin. */
   log: string[];
   close(): void;
 }
@@ -144,6 +146,7 @@ export async function openPage(options: PageOptions): Promise<Page> {
     click: found("click"),
     scroll: (pixels) => call("scroll", pixels) as Promise<void>,
     eval: <T>(code: string) => call("eval", code) as Promise<T>,
+    twinEval: <T>(code: string) => call("twin-eval", code) as Promise<T>,
     shot: (name) => call("shot", out, name) as Promise<void>,
     clipboard: () => call("clipboard") as Promise<string[]>,
     log,

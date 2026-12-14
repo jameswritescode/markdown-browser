@@ -50,7 +50,9 @@ The command prints what it did: `opened … in a new pane`, `opened … in a tab
 
 If the user does not look at the terminal, a new pane can wait before mdb starts. Then the
 command prints `opened … in a new pane (…); mdb starts when the terminal shows the pane`. This
-is not an error. With stdin, the command waits until mdb starts.
+is not an error. With stdin, the command waits until mdb starts. A later command for the same
+terminal tab prints `will open … in the new mdb pane when the terminal shows it`: the new pane
+keeps the document, and opens it when mdb starts. This is not an error.
 
 A tab shows the title of its document: the frontmatter `title`, else the first `# heading`, else
 the file name. Give each document that you write a clear title, so that the user can tell the
@@ -125,5 +127,12 @@ flowchart LR
   themselves.
 - `did not start in it`: the new pane opened, but mdb did not start in it. Ask the user what
   the new pane shows.
+- `the mdb daemon did not start`: tell the user, and give the log file in the message. If the
+  message says that Electron is missing, the user must install mdb again.
+- `no terminal to show mdb in`: ask the user to run the `mdb` command themselves.
+- `the mdb daemon stopped`, `the mdb daemon stopped 3 times in 60s`, `the mdb daemon stopped
+  10 times in 60s before it showed the pane`, or `the mdb daemon moved 5 times in 60s`: one background process shows all mdb panes. Its log is
+  `~/.local/state/mdb/daemon.log`. Do not stop this process yourself: it shows the panes of
+  other sessions too.
 
 Run `mdb --help` for the full list of options.

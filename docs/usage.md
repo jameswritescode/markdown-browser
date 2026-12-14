@@ -173,7 +173,7 @@ To show the document in the current tab, add `--replace`. Press `ctrl+[` in that
 
 To always open a new pane, add `--new`.
 
-In some terminals, for example Rex, a new pane gets its size only when the terminal shows it. If you do not look at the terminal, mdb waits for that size. Then the command says `mdb starts when the terminal shows the pane`. This is not an error.
+In some terminals, for example Rex, a new pane gets its size only when the terminal shows it. If you do not look at the terminal, mdb waits for that size. Then the command says `mdb starts when the terminal shows the pane`. This is not an error. If you run `mdb` again in the same terminal tab before mdb starts, the command says `will open … in the new mdb pane when the terminal shows it`. The new pane keeps the document, and opens it when mdb starts.
 
 mdb can find an mdb that it opened in a pane. In cmux, Rex, and herdr, it can also find an mdb that you started yourself. In other terminals, mdb cannot find an mdb that you started yourself.
 
@@ -290,6 +290,17 @@ In Rex, the default for `--fps` is `60`. More frames can make Rex lag when the R
 
 When mdb opens a new pane, it gives these settings to the mdb in the new pane.
 
+## One process for all panes
+
+mdb uses one background process for all the mdb panes that you open. This process is the mdb daemon. Each pane uses less memory than with its own process.
+
+- The `mdb` command in each pane starts the daemon if it does not run.
+- The daemon stops 15 seconds after you close the last mdb pane.
+- After you install a new version of mdb, the next `mdb` command moves all open panes to the new version. The panes keep their tabs, their history, and the scroll position.
+- If the daemon stops because of an error, the panes start it again and keep their tabs. If it stops 3 times in 60 seconds, the panes close and show an error.
+
+To use a separate process for each pane, as in mdb 0.2, set `MDB_DAEMON=0`. A new pane that mdb opens gets this setting too.
+
 ## Command reference
 
 | Command         | Result                                                               |
@@ -382,6 +393,10 @@ pnpm copied Electron from its cache without the correct links. Do these steps:
 
 3. Install mdb again with the `--config.side-effects-cache=false` option. The full command is in [Install](../README.md#install).
 
+### mdb says that the mdb daemon did not start
+
+Read the log that the message gives. If the message says that Electron is missing, install mdb again. The full command is in [Install](../README.md#install).
+
 ### mdb stops
 
-mdb writes a log to `~/.local/state/pixel/logs/mdb.stderr.log`. Read this log to find the cause.
+The mdb daemon writes a log to `~/.local/state/mdb/daemon.log`. With `MDB_DAEMON=0`, mdb writes a log to `~/.local/state/pixel/logs/mdb.stderr.log`. Read the log to find the cause.

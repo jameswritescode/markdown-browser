@@ -1,4 +1,4 @@
-import { ipcMain, shell, type WebContents } from "@zenbu-labs/pixel/electron";
+import { ipcMain, shell, type IpcMainEvent, type WebContents } from "@zenbu-labs/pixel/electron";
 import { classifyLink, isOpenableUrl } from "../core/links.ts";
 import { loadDoc, renderStdinDoc } from "../core/render.ts";
 import { scanDocs } from "../core/scan.ts";
@@ -7,58 +7,131 @@ import { type StdinDoc, StdinStore, docPathFor, isStdinKey } from "../core/stdin
 import type { ScanResult, StartOptions } from "../shared/types.ts";
 import { DocWatchers, FolderWatchers } from "./watcher.ts";
 
-export function registerIpc(
-  options: StartOptions,
-  copy: (text: string) => void,
-  contents: () => WebContents | null,
-  quit: () => void,
-): void {
-  const scans = new Map<string, Promise<ScanResult>>();
-  const scan = (dir: string) => {
-    let pending = scans.get(dir);
+/** What a page asks of the pane that shows it. */
+export interface PaneHooks {
+  copy(text: string): void;
+  quit(): void;
+  /** The page can take a document from outside. */
+  ready?(): void;
+}
+
+/** The main-process state of one page: its start options, scans, watchers, and stdin documents. */
+class PageSession {
+  private readonly scans = new Map<string, Promise<ScanResult>>();
+  readonly stdin = new StdinStore();
+  readonly watchers: DocWatchers;
+  readonly folders: FolderWatchers;
+
+  constructor(
+    readonly options: StartOptions,
+    readonly contents: WebContents,
+    readonly hooks: PaneHooks,
+  ) {
+    this.watchers = new DocWatchers((path) => this.send("mdb:changed", path));
+    this.folders = new FolderWatchers((root) => this.send("mdb:folder-changed", root));
+  }
+
+  send(channel: string, value: string): void {
+    if (!this.contents.isDestroyed()) this.contents.send(channel, value);
+  }
+
+  scan(dir: string, fresh = false): Promise<ScanResult> {
+    if (fresh) this.scans.delete(dir);
+    let pending = this.scans.get(dir);
     if (!pending) {
       pending = scanDocs(dir);
-      scans.set(dir, pending);
+      this.scans.set(dir, pending);
     }
     return pending;
-  };
-  const watchers = new DocWatchers((path) => contents()?.send("mdb:changed", path));
+  }
 
-  ipcMain.handle("mdb:start", () => options);
-  ipcMain.handle("mdb:scan", (_event, dir: string) => {
-    scans.delete(dir);
-    return scan(dir);
-  });
-  ipcMain.handle("mdb:search", async (_event, dir: string, query: string) =>
-    searchDocs((await scan(dir)).docs, query),
+  close(): void {
+    this.watchers.close();
+    this.folders.close();
+  }
+}
+
+const sessions = new Map<WebContents, PageSession>();
+
+/**
+ * Gives the page in `contents` its own IPC state. The IPC handlers are the same for all pages in
+ * the process, and find the state of a page from the sender. Returns a function that removes it.
+ */
+export function attachIpc(
+  options: StartOptions,
+  contents: WebContents,
+  hooks: PaneHooks,
+): () => void {
+  registerHandlers();
+  sessions.get(contents)?.close();
+  const session = new PageSession(options, contents, hooks);
+  sessions.set(contents, session);
+  return () => {
+    session.close();
+    if (sessions.get(contents) === session) sessions.delete(contents);
+  };
+}
+
+/** The stdin documents with these keys that the page in `contents` has. */
+export function stdinDocs(contents: WebContents, keys: string[]): Record<string, StdinDoc> {
+  const session = sessions.get(contents);
+  const docs: Record<string, StdinDoc> = {};
+  for (const key of keys) {
+    const doc = session?.stdin.get(key);
+    if (doc) docs[key] = doc;
+  }
+  return docs;
+}
+
+function sessionOf(event: { sender: WebContents }): PageSession {
+  const session = sessions.get(event.sender);
+  if (!session) throw new Error("mdb: no pane for this page");
+  return session;
+}
+
+let registered = false;
+
+function registerHandlers(): void {
+  if (registered) return;
+  registered = true;
+  ipcMain.handle("mdb:start", (event) => sessionOf(event).options);
+  ipcMain.handle("mdb:scan", (event, dir: string) => sessionOf(event).scan(dir, true));
+  ipcMain.handle("mdb:search", async (event, dir: string, query: string) =>
+    searchDocs((await sessionOf(event).scan(dir)).docs, query),
   );
-  const stdin = new StdinStore();
-  ipcMain.handle("mdb:render", (_event, path: string) => {
+  ipcMain.handle("mdb:render", (event, path: string) => {
     if (!isStdinKey(path)) return loadDoc(path);
-    const doc = stdin.get(path);
+    const doc = sessionOf(event).stdin.get(path);
     return doc ? renderStdinDoc(path, doc) : { missing: true, path };
   });
-  ipcMain.handle("mdb:classify", (_event, href: string, docPath: string) => {
-    const doc = isStdinKey(docPath) ? stdin.get(docPath) : null;
+  ipcMain.handle("mdb:classify", (event, href: string, docPath: string) => {
+    const doc = isStdinKey(docPath) ? sessionOf(event).stdin.get(docPath) : null;
     return classifyLink(href, doc ? docPathFor(doc) : docPath);
   });
-  ipcMain.handle("mdb:put-stdin", (_event, key: string, doc: StdinDoc) => {
-    const known = stdin.has(key);
-    if (stdin.put(key, doc) && known) contents()?.send("mdb:changed", key);
+  ipcMain.handle("mdb:put-stdin", (event, key: string, doc: StdinDoc) => {
+    const session = sessionOf(event);
+    const known = session.stdin.has(key);
+    if (session.stdin.put(key, doc) && known) session.send("mdb:changed", key);
   });
-  ipcMain.on("mdb:forget-stdin", (_event, keys: string[]) => {
-    for (const key of keys) stdin.forget(key);
+  // The send handlers ignore a page with no pane: they cannot answer with an error.
+  const on = (channel: string, handle: (session: PageSession, ...args: never[]) => void) =>
+    ipcMain.on(channel, (event: IpcMainEvent, ...args: unknown[]) => {
+      const session = sessions.get(event.sender);
+      if (session) handle(session, ...(args as never[]));
+    });
+  on("mdb:forget-stdin", (session, keys: string[]) => {
+    for (const key of keys) session.stdin.forget(key);
   });
   // fs.watch on a stdin key would fail and retry for ever.
-  ipcMain.on("mdb:watch", (_event, paths: string[]) =>
-    watchers.set(paths.filter((path) => !isStdinKey(path))),
+  on("mdb:watch", (session, paths: string[]) =>
+    session.watchers.set(paths.filter((path) => !isStdinKey(path))),
   );
-  const folders = new FolderWatchers((root) => contents()?.send("mdb:folder-changed", root));
-  ipcMain.on("mdb:watch-folders", (_event, roots: string[]) => folders.set(roots));
-  ipcMain.on("mdb:open-external", (_event, url: string) => {
+  on("mdb:watch-folders", (session, roots: string[]) => session.folders.set(roots));
+  on("mdb:open-external", (_session, url: string) => {
     if (isOpenableUrl(url)) void shell.openExternal(url);
   });
-  ipcMain.on("mdb:reveal", (_event, path: string) => shell.showItemInFolder(path));
-  ipcMain.on("mdb:copy", (_event, text: string) => copy(text));
-  ipcMain.on("mdb:quit", () => quit());
+  on("mdb:reveal", (_session, path: string) => shell.showItemInFolder(path));
+  on("mdb:copy", (session, text: string) => session.hooks.copy(text));
+  on("mdb:ready", (session) => session.hooks.ready?.());
+  on("mdb:quit", (session) => session.hooks.quit());
 }

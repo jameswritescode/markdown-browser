@@ -1,4 +1,6 @@
+import { basename } from "node:path";
 import { type InstanceInfo, PROTOCOL } from "../core/registry.ts";
+import type { WaitingInfo } from "../core/waiting.ts";
 import type { Direction, Launch, Render } from "../shared/types.ts";
 
 export type Action =
@@ -30,9 +32,12 @@ export function splitCommand(
   launch: Launch,
   tab: string | null,
   waitToken: string | null = null,
+  env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   const { start } = launch;
-  const command = [node, bin, start.openPath ?? start.root];
+  // The terminal starts the new pane with its own environment, not with the environment of this CLI.
+  const command = env.MDB_DAEMON === "0" ? ["/usr/bin/env", "MDB_DAEMON=0"] : [];
+  command.push(node, bin, start.openPath ?? start.root);
   if (waitToken) command.push(`--wait-token=${waitToken}`);
   if (start.background === "solid") command.push("--solid");
   if (start.heading) command.push(`--heading=${start.heading}`);
@@ -75,8 +80,36 @@ export function wantsSkill(argv: string[]): boolean {
   return argv[0] === "skill" && argv[1] === "install";
 }
 
+/**
+ * The panes that can take a document: the running ones, and the new ones that wait to start and
+ * take documents for later. Newest first, so a document goes to the newest pane of a tab.
+ */
+export function panesToUse(instances: InstanceInfo[], waiting: WaitingInfo[]): InstanceInfo[] {
+  const later = waiting.flatMap((info): InstanceInfo[] =>
+    info.socket
+      ? [
+          {
+            pid: info.pid,
+            socket: info.socket,
+            tab: info.tab,
+            token: info.token,
+            protocol: PROTOCOL,
+            startedAt: info.since,
+          },
+        ]
+      : [],
+  );
+  // A pane that registered, but still gives its kept documents to the pane, takes the next ones
+  // in its queue too: then they open in order.
+  const queued = new Set(later.map((pane) => `${pane.pid}.sock`));
+  const running = instances.filter((pane) => !queued.has(basename(pane.socket)));
+  return [...running, ...later].sort((a, b) => b.startedAt - a.startedAt);
+}
+
 /** The line the CLI prints after a reused mdb pane answers. */
 export function reuseLine(result: unknown, shown: string): string {
+  if (result === "queued")
+    return `mdb: will open ${shown} in the new mdb pane when the terminal shows it`;
   if (result === "tab") return `mdb: opened ${shown} in a tab in the mdb pane`;
   if (result === "switched") return `mdb: switched to ${shown} in the mdb pane`;
   if (result === "updated") return `mdb: updated ${shown} in the mdb pane`;

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { fstatSync } from "node:fs";
 
 /**
@@ -62,4 +63,13 @@ export function stdinHasInput(fd = 0): boolean {
  */
 export function keyDevice(name: string | null): string | null {
   return name && name.startsWith("/dev/") && name !== "/dev/tty" ? name : null;
+}
+
+/** The name of the terminal on the file descriptor, from `tty`. Null when it is no terminal. */
+export function ttyName(fd: 0 | 1): string | null {
+  try {
+    return execFileSync("tty", { stdio: [fd, "pipe", "ignore"], encoding: "utf8" }).trim();
+  } catch {
+    return null;
+  }
 }
