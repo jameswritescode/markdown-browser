@@ -15,6 +15,7 @@ import {
 } from "../core/daemon.ts";
 import { claimProfile, profileBase } from "../core/profile.ts";
 import type { PaneSnapshot } from "../shared/types.ts";
+import { electronLaunch, linuxSandboxProblem } from "./electron.ts";
 import { PACKAGE_ROOT, pixelDir } from "./paths.ts";
 import { fail } from "./report.ts";
 
@@ -205,10 +206,16 @@ function startDaemon(path: string): { running(): boolean } {
   ])
     delete env[name];
   const pixel = pixelDir();
-  const electron = join(pixel, "electron", "dist", "Electron.app", "Contents", "MacOS", "pixel");
+  const { binary: electron, chromiumArgs } = electronLaunch(pixel);
   if (!existsSync(electron)) {
     profile.release();
     process.stderr.write(`mdb: Electron is missing (${electron}). Install mdb again.\n`);
+    return { running: () => false };
+  }
+  const sandbox = linuxSandboxProblem(pixel, electron);
+  if (sandbox) {
+    profile.release();
+    process.stderr.write(`mdb: ${sandbox}\n`);
     return { running: () => false };
   }
   const child = spawn(
@@ -216,6 +223,7 @@ function startDaemon(path: string): { running(): boolean } {
     [
       join(pixel, "dist", "bootstrap.js"),
       join(PACKAGE_ROOT, "dist", "main", "main.js"),
+      ...chromiumArgs,
       JSON.stringify({ daemon: path }),
       `--user-data-dir=${profile.dir}`,
     ],

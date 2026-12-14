@@ -12,13 +12,15 @@ const out = join(outDir, "pty.out");
 // Its own state folder: the smoke test starts its own mdb daemon, and never uses a running one.
 const state = join(outDir, "state");
 const daemon = process.env.MDB_DAEMON !== "0";
+// pixel names its log after the folder of the app: "mdb" when mdb is installed from npm.
+const pixelLogs = join(
+  daemon ? state : (process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state")),
+  "pixel",
+  "logs",
+);
 const logs = [
-  join(
-    daemon ? state : (process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state")),
-    "pixel",
-    "logs",
-    "markdown-browser.stderr.log",
-  ),
+  join(pixelLogs, "markdown-browser.stderr.log"),
+  join(pixelLogs, "mdb.stderr.log"),
   join(state, "mdb", "daemon.log"),
 ];
 
@@ -26,8 +28,9 @@ mkdirSync(outDir, { recursive: true });
 rmSync(out, { force: true });
 for (const log of logs) rmSync(log, { force: true });
 
+// MDB_BIN tests an installed mdb, for example in the Linux container.
 const quoted = [
-  join(root, "bin", "mdb.js"),
+  process.env.MDB_BIN ?? join(root, "bin", "mdb.js"),
   ...args.map((a) => (a.startsWith("-") ? a : resolve(a))),
 ]
   .map((a) => `'${a}'`)
@@ -41,15 +44,17 @@ const env = Object.fromEntries(
   ),
 );
 if (daemon) env.XDG_STATE_HOME = state;
-const child = spawn(
-  "script",
-  ["-q", out, "sh", "-c", `stty cols 140 rows 45; PIXEL_SKIP_GRAPHICS_CHECK=1 node ${quoted}`],
-  {
-    stdio: ["ignore", "ignore", "ignore"],
-    detached: true,
-    env,
-  },
-);
+const command = `stty cols 140 rows 45; PIXEL_SKIP_GRAPHICS_CHECK=1 node ${quoted}`;
+// The script command of Linux (util-linux) takes other options than the one of macOS.
+const scriptArgs =
+  process.platform === "linux"
+    ? ["-q", "-e", "-c", command, out]
+    : ["-q", out, "sh", "-c", command];
+const child = spawn("script", scriptArgs, {
+  stdio: ["ignore", "ignore", "ignore"],
+  detached: true,
+  env,
+});
 
 await new Promise((done) => setTimeout(done, seconds * 1000));
 const alive = child.exitCode === null;
@@ -69,7 +74,14 @@ const graphics = output.includes(Buffer.from("\x1b_G"));
 const errors = logText
   .split("\n")
   .filter((line) => /error|uncaught|exception/i.test(line) && !line.includes("sandbox_extension"));
-const KNOWN_NOISE = /network_service_instance_impl/;
+// On Linux with no display, GPU and D-Bus, Chromium logs that it cannot use them, also through
+// pixel's own launcher. It draws with no GPU.
+const LINUX_NOISE =
+  /dbus\/(bus|object_proxy)\.cc|ANGLE|EGL|gl_display|gl_ozone_egl|GPU process|GetTerminationStatus/;
+const KNOWN_NOISE =
+  process.platform === "linux"
+    ? new RegExp(`network_service_instance_impl|${LINUX_NOISE.source}`)
+    : /network_service_instance_impl/;
 const warnings = errors.filter((line) => KNOWN_NOISE.test(line));
 const failures = errors.filter((line) => !KNOWN_NOISE.test(line));
 

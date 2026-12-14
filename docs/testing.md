@@ -7,6 +7,7 @@ This document tells you how to test a change to mdb. It is for people and for co
 | Unit tests  | `pnpm test`                 | The logic in `src/core`, the CLI logic, the watchers, and pure page modules. |
 | Page tests  | `pnpm test:page`            | The real page and the real IPC, in an offscreen Electron window.             |
 | Smoke test  | `pnpm smoke [file\|folder]` | The real app in a pseudo-terminal: it starts, draws, and writes no errors.   |
+| Linux smoke | `pnpm smoke:linux [file]`   | The smoke test on Linux, in a container, with mdb installed from a package.  |
 | Live checks | `node bin/mdb.js …`         | The parts that need a real terminal: panes, terminal keys, and the drawing.  |
 
 Before you commit, run all of these commands. They must pass:
@@ -135,6 +136,17 @@ The smoke test starts the real `mdb` in a pseudo-terminal for 6 seconds. It repo
 - `log errors`: the number of errors in the logs of mdb: the daemon log, and the pixel log.
 
 All three must be good. The smoke test uses its own state folder, `build/smoke/state`. Thus it starts its own daemon, and never uses a daemon that shows your panes. It stops its daemon at the end. Run `MDB_DAEMON=0 pnpm smoke` to test mdb with its own Electron. The smoke test does not show the page. Use the page tests for that.
+
+### Linux
+
+mdb is for macOS, but a user can install it on Linux. `pnpm smoke:linux` tests that (`scripts/linux.sh`). It needs Podman or Docker. It does these steps:
+
+1. It packs mdb with `pnpm pack`.
+2. It makes a Debian image with Node and the libraries of Electron (`scripts/linux/Dockerfile`).
+3. It installs the package with `npm install -g` as a user that is not root.
+4. It runs the smoke test in the container, on the installed mdb (`MDB_BIN`).
+
+The container has no display, no GPU, and no D-Bus. Chromium logs errors about them, also through the pixel command. On Linux the smoke test ignores these errors.
 
 The smoke test removes the `REX_`, `HERDR_`, and `TERM_PROGRAM` variables. Thus, in Rex, mdb does not wait for a Rex pane size in the pseudo-terminal. In herdr, pixel sends the frames to the pseudo-terminal, not to the herdr pane.
 

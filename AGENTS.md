@@ -33,6 +33,7 @@ Read these documents before you change code:
 | `pnpm lint`         | oxlint.                                                        |
 | `pnpm format`       | Formats all files with oxfmt. `pnpm format:check` only checks. |
 | `pnpm smoke [path]` | Starts the real mdb in a pseudo-terminal for 6 seconds.        |
+| `pnpm smoke:linux`  | Installs mdb on Linux in a container, and runs the smoke test. |
 | `pnpm stress`       | Crashes and upgrades the mdb daemon of 6 panes, 6 times.       |
 | `node bin/mdb.js …` | Runs your copy of mdb. Run `pnpm build` first.                 |
 
@@ -42,7 +43,7 @@ Before you commit, these must pass:
 pnpm test:all && pnpm typecheck && pnpm lint && pnpm format:check
 ```
 
-Run `pnpm smoke` too when you change the main process, the CLI, or the build.
+Run `pnpm smoke` too when you change the main process, the CLI, or the build. Run `pnpm smoke:linux` too when you change how mdb starts Electron, or the package.
 
 ## How to work
 
