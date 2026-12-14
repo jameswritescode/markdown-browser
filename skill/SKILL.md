@@ -130,8 +130,8 @@ flowchart LR
 - `the mdb daemon did not start`: tell the user, and give the log file in the message. If the
   message says that Electron is missing, the user must install mdb again.
 - `no terminal to show mdb in`: ask the user to run the `mdb` command themselves.
-- `the mdb daemon stopped`, `the mdb daemon stopped 3 times in 60s`, or `the mdb daemon moved
-  5 times in 60s`: one background process shows all mdb panes. Its log is
+- `the mdb daemon stopped`, `the mdb daemon stopped 3 times in 60s`, `the mdb daemon stopped
+  10 times in 60s before it showed the pane`, or `the mdb daemon moved 5 times in 60s`: one background process shows all mdb panes. Its log is
   `~/.local/state/mdb/daemon.log`. Do not stop this process yourself: it shows the panes of
   other sessions too.
 

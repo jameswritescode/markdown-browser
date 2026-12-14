@@ -59,6 +59,8 @@ export async function openInDaemon(
       `mdb: the mdb daemon did not start. Its log is ${join(dirname(path), "daemon.log")}`,
     );
   const restarts = new Restarts(3, 60_000);
+  // A daemon that dies can take a connection for a moment. That is not a new crash.
+  const early = new Restarts(10, 60_000);
   const moves = new Restarts(5, 60_000);
   let snapshot: PaneSnapshot | null = null;
   let finished = false;
@@ -99,8 +101,17 @@ export async function openInDaemon(
           next =
             (opened && (await waitForDaemon(path, DAEMON_START_MS))) ||
             (await connectOrStart(path, start));
+        } else if (!opened) {
+          if (!early.allow())
+            return finish(
+              fail("mdb: the mdb daemon stopped 10 times in 60s before it showed the pane"),
+            );
+          await sleep(100);
+          next = await connectOrStart(path, start);
         } else {
           if (!restarts.allow()) return finish(fail("mdb: the mdb daemon stopped 3 times in 60s"));
+          // A daemon that was killed goes away in a moment: do not connect to it again.
+          await sleep(100);
           next = await connectOrStart(path, start);
         }
         if (!next) return finish(fail("mdb: the mdb daemon stopped, and did not start again"));

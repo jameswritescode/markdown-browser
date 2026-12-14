@@ -116,6 +116,8 @@ test("the pane closes on the 3rd daemon crash in 60 seconds", async () => {
   for (let crash = 0; crash < 3; crash++) {
     const daemon = crash === 0 ? daemons[0]! : started[crash - 1]!;
     await expect.poll(() => daemon?.opens.length).toBe(1);
+    send(daemon.opens[0]!.socket, { type: "opened" });
+    await new Promise((done) => setTimeout(done, 50));
     await daemon.crash();
     if (crash < 2) await expect.poll(() => started.length).toBe(crash + 1);
   }
@@ -158,3 +160,52 @@ test("a pane that the CLI stops while the daemon restarts does not open again", 
   await new Promise((done) => setTimeout(done, 100));
   expect(later[0]!.opens).toHaveLength(0);
 });
+
+/** A daemon that drops each connection before it shows the pane, as a daemon that dies does. */
+async function dyingDaemon(): Promise<void> {
+  const server = await listenDaemon(path, (socket) => {
+    socket.destroy();
+    server.close();
+  });
+}
+
+test("a daemon that drops the pane before it shows it does not count as a crash", async () => {
+  const first = await fakeDaemon();
+  let starts = 0;
+  const good: FakeDaemon[] = [];
+  // The first two daemons go away at once, as a killed daemon can after a fast connect.
+  const startSome = () => {
+    starts++;
+    if (starts <= 2) void dyingDaemon();
+    else void fakeDaemon().then((daemon) => good.push(daemon));
+    return { running: () => true };
+  };
+  const running = (await openInDaemon(pane, undefined, {
+    path,
+    start: startSome,
+  })) as RunningPane;
+  await expect.poll(() => first.opens.length).toBe(1);
+  send(first.opens[0]!.socket, { type: "opened" });
+  await new Promise((done) => setTimeout(done, 50));
+  await first.crash();
+  await expect.poll(() => good[0]?.opens.length, { timeout: 10_000 }).toBe(1);
+  expect(running.stopped()).toBe(false);
+  running.stop();
+  expect(await running.exited).toBe(1);
+}, 20_000);
+
+test("a daemon that always drops the pane before it shows it stops after 10 tries", async () => {
+  const startDying = () => {
+    void dyingDaemon();
+    return { running: () => true };
+  };
+  await dyingDaemon();
+  const running = (await openInDaemon(pane, undefined, {
+    path,
+    start: startDying,
+  })) as RunningPane;
+  expect(await running.exited).toBe(1);
+  expect(process.stderr.write).toHaveBeenCalledWith(
+    "mdb: the mdb daemon stopped 10 times in 60s before it showed the pane\n",
+  );
+}, 20_000);
