@@ -53,3 +53,34 @@ test("a document that comes on an open connection after the delivery goes to the
   expect(pane.got).toEqual(["/late.md"]);
   late.destroy();
 });
+
+test("a queue that closes before its pane starts keeps its documents for a pane that starts late", async () => {
+  const queue = (await queueDocuments(join(dir, "q.sock")))!;
+  expect(await sendControl(queue.socket, open("/a.md"))).toMatchObject({ result: "queued" });
+  queue.close();
+  // A later mdb command cannot connect, so it uses a different pane.
+  await expect(sendControl(queue.socket, open("/b.md"))).rejects.toThrow();
+  expect(queue.kept().map((message) => message.path)).toEqual(["/a.md"]);
+  const pane = await fakePane();
+  expect(await queue.deliverTo(pane.socket)).toEqual([]);
+  expect(pane.got).toEqual(["/a.md"]);
+  expect(queue.kept()).toEqual([]);
+});
+
+test("the delivery gives the documents that the pane did not take, with the reason", async () => {
+  const queue = (await queueDocuments(join(dir, "q.sock")))!;
+  closers.push(() => queue.close());
+  await sendControl(queue.socket, open("/a.md"));
+  await sendControl(queue.socket, open("/b.md"));
+  const socket = join(dir, "picky.sock");
+  const server = await serveControl(socket, async (message) =>
+    message.path === "/b.md"
+      ? { error: "no such file" }
+      : { ok: true, heading: null, result: "tab" },
+  );
+  closers.push(() => server.close());
+  const lost = await queue.deliverTo(socket);
+  expect(lost.map(({ message, reason }) => [message.path, reason])).toEqual([
+    ["/b.md", "no such file"],
+  ]);
+});

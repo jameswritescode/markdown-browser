@@ -1,5 +1,5 @@
 import { type StdinContent, sendControl } from "../core/control.ts";
-import type { Queue } from "../core/queue.ts";
+import type { LostDocument, Queue } from "../core/queue.ts";
 import { instanceSocket, listInstances } from "../core/registry.ts";
 import { listWaiting, longWait, stillWaits } from "../core/waiting.ts";
 import type { Launch } from "../shared/types.ts";
@@ -48,10 +48,11 @@ export async function sendWhenStarted(
   while (Date.now() < deadline) {
     if (stopped()) return null;
     if (openedAt) deadline = (openedAt() ?? Date.now()) + limit;
-    // A new pane can wait for its size until the terminal shows it, with no time limit.
+    // While the mdb of the new pane runs, it has its own time limits: a pane can wait for its
+    // size until the terminal shows it, and a ready pane can take 60s to start the daemon.
     const waiting = listWaiting().find((found) => found.token === token);
+    if (waiting) deadline = Math.max(deadline, Date.now() + REGISTER_TIMEOUT_MS);
     if (waiting && stillWaits(waiting)) {
-      deadline = Date.now() + REGISTER_TIMEOUT_MS;
       if (!told && longWait(waiting)) {
         process.stderr.write(`mdb: ${WAITING_NOTE}\n`);
         told = true;
@@ -74,8 +75,34 @@ export async function sendWhenStarted(
 }
 
 /**
+ * Waits for the mdb that a split started in `tab`: "registered" when its pane is registered,
+ * "waiting" when it waits for the terminal to show the pane, and null when it did not start.
+ * `before` has the sockets of the panes from before the split.
+ */
+export async function waitForSplit(
+  tab: string | null,
+  before: Set<string>,
+  splitAt: number,
+): Promise<"registered" | "waiting" | null> {
+  let deadline = Date.now() + REGISTER_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (listInstances().some((instance) => !before.has(instance.socket) && instance.tab === tab))
+      return "registered";
+    const waits = listWaiting().filter((found) => found.tab === tab && found.since >= splitAt);
+    if (waits.some((found) => longWait(found))) return "waiting";
+    // The mdb of the pane runs and has its own time limits, for example to start the daemon.
+    if (waits.length) deadline = Math.max(deadline, Date.now() + REGISTER_TIMEOUT_MS);
+    await sleep(100);
+  }
+  return null;
+}
+
+/**
  * Waits until the pane is registered, and stops the wait then: a later mdb command finds the
- * pane itself. Then gives the pane the documents that came while it waited, in order.
+ * pane itself. Then gives the pane the documents that came while it waited, in order. A pane
+ * that does not register within `giveUpMs` after the daemon showed it (`openedAt`) takes no more
+ * documents, but gets the kept ones if it registers later. Gives the documents that the pane did
+ * not get.
  */
 export async function deliverQueued(
   paneId: string,
@@ -83,14 +110,23 @@ export async function deliverQueued(
   stopWaiting: () => void,
   stopped: () => boolean,
   openedAt: (() => number | null) | null,
-): Promise<void> {
+  giveUpMs = QUEUE_GIVE_UP_MS,
+): Promise<LostDocument[]> {
   const socket = instanceSocket(process.env, paneId);
   const registered = () => listInstances().some((instance) => instance.socket === socket);
   const begun = Date.now();
-  const deadline = () => (openedAt?.() ?? (openedAt ? Date.now() : begun)) + QUEUE_GIVE_UP_MS;
+  const deadline = () => (openedAt?.() ?? (openedAt ? Date.now() : begun)) + giveUpMs;
   while (!stopped() && Date.now() < deadline() && !registered()) await sleep(100);
-  if (stopped() || !registered()) return stopWaiting();
+  if (!registered()) {
+    stopWaiting();
+    while (!stopped() && !registered()) await sleep(500);
+  }
+  if (!registered()) {
+    const reason = "the mdb pane closed before it started";
+    return (queue?.kept() ?? []).map((message) => ({ message, reason }));
+  }
   // Until the kept documents are in the pane, later documents go through the queue too, in order.
-  await queue?.deliverTo(socket);
+  const lost = (await queue?.deliverTo(socket)) ?? [];
   stopWaiting();
+  return lost;
 }

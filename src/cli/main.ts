@@ -14,7 +14,7 @@ import { buildStamp } from "../core/daemon.ts";
 import { queueDocuments } from "../core/queue.ts";
 import { type InstanceInfo, instancesDir, listInstances } from "../core/registry.ts";
 import { stdinKey } from "../core/stdin.ts";
-import { listWaiting, longWait, markWaiting } from "../core/waiting.ts";
+import { listWaiting, markWaiting } from "../core/waiting.ts";
 import type { Direction, Launch } from "../shared/types.ts";
 import { openInDaemon, type RunningPane } from "./daemon-client.ts";
 import {
@@ -23,6 +23,7 @@ import {
   REGISTER_TIMEOUT_MS,
   sendWhenStarted,
   WAITING_NOTE,
+  waitForSplit,
 } from "./deliver.ts";
 import { findHost, type Host, withDefaults } from "./host.ts";
 import {
@@ -45,8 +46,6 @@ import { USAGE } from "./usage.ts";
 
 // A plain pipe that sends nothing in this time is not markdown for mdb, so mdb shows the file list.
 const PIPE_WAIT_MS = 5_000;
-
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export async function main(argv: string[]): Promise<number> {
   if (wantsHelp(argv)) {
@@ -185,14 +184,23 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
     return pane;
   }
   running = pane;
-  void deliverQueued(paneId, queue, stopWaiting, pane.stopped, pane.openedAt);
-  if (!content || !token) return pane.exited;
+  const lost = deliverQueued(paneId, queue, stopWaiting, pane.stopped, pane.openedAt);
+  // The command that sent a lost document was told that it opens later. Say why only after
+  // pixel gives the terminal back.
+  const exited = pane.exited.then(async (code) => {
+    for (const { message, reason } of await lost) {
+      const shown = message.content ? (message.content.title ?? "stdin") : message.path;
+      process.stderr.write(`mdb: did not open ${shown}: ${reason}\n`);
+    }
+    return code;
+  });
+  if (!content || !token) return exited;
   // Say why only after pixel gives the terminal back.
   const sent = await sendWhenStarted(token, launch, content, pane.stopped, pane.openedAt);
   const problem = sent && "problem" in sent ? sent.problem : null;
   delivered = !problem;
   if (problem) pane.stop();
-  const code = await pane.exited;
+  const code = await exited;
   return problem ? fail(problem) : code;
 }
 
@@ -254,20 +262,11 @@ async function openSplit(
     if (warning) process.stderr.write(`${warning}\n`);
     return 0;
   }
-  const deadline = Date.now() + REGISTER_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (
-      listInstances().some((instance) => !before.has(instance.socket) && instance.tab === from.tab)
-    ) {
-      say(`mdb: opened ${describe(launch, null)} in a new pane (${direction})`);
-      return 0;
-    }
-    const waits = listWaiting().filter((found) => found.tab === from.tab && found.since >= splitAt);
-    if (waits.some((found) => longWait(found))) {
-      say(`mdb: opened ${describe(launch, null)} in a new pane (${direction}); ${WAITING_NOTE}`);
-      return 0;
-    }
-    await sleep(100);
+  const found = await waitForSplit(from.tab, before, splitAt);
+  if (found) {
+    const note = found === "waiting" ? `; ${WAITING_NOTE}` : "";
+    say(`mdb: opened ${describe(launch, null)} in a new pane (${direction})${note}`);
+    return 0;
   }
   return fail(
     `mdb: opened a ${direction} pane, but mdb did not start in it within ${REGISTER_TIMEOUT_MS / 1000}s`,
