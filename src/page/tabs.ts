@@ -266,16 +266,24 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
 
   return {
     async start() {
-      if (start.snapshot) return this.restore(start.snapshot);
+      // The CLI that started this mdb sends the document next; it lands in this empty tab.
+      const waitIn = (tab: Tab | undefined) => {
+        if (!tab) return;
+        waiting = tab;
+        setTimeout(() => {
+          if (waiting === tab) stopWaiting();
+        }, WAIT_FOR_OPEN_MS);
+      };
+      if (start.snapshot) {
+        await this.restore(start.snapshot);
+        if (start.waitToken && start.snapshot.waiting !== undefined)
+          waitIn(tabs[start.snapshot.waiting]);
+        return;
+      }
       const first = add(start.root);
       if (start.openPath) await first.open(start.openPath, { heading: start.heading });
-      else if (start.waitToken) {
-        // The CLI that started this mdb sends the document next; it lands in this empty tab.
-        waiting = first;
-        setTimeout(() => {
-          if (waiting === first) stopWaiting();
-        }, WAIT_FOR_OPEN_MS);
-      } else await first.showFinder();
+      else if (start.waitToken) waitIn(first);
+      else await first.showFinder();
     },
     open(request: RemoteOpen): Promise<Opened> {
       const next = queue.then(() => openNow(request));
@@ -286,7 +294,13 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
     /** Null while a restore runs: then the tabs are not complete. */
     snapshot(): PaneSnapshot | null {
       if (restoring > 0) return null;
-      return { version: 1, active, tabs: tabs.map((tab) => tab.snapshot()) };
+      const at = waiting ? tabs.indexOf(waiting) : -1;
+      return {
+        version: 1,
+        active,
+        tabs: tabs.map((tab) => tab.snapshot()),
+        ...(at >= 0 && { waiting: at }),
+      };
     },
     /** Replaces all tabs with the tabs of a snapshot. */
     restore(snapshot: PaneSnapshot): Promise<void> {

@@ -17,7 +17,7 @@ import {
   send,
   takesOver,
 } from "../src/core/daemon.ts";
-import type { PaneSnapshot, StartOptions } from "../src/shared/types.ts";
+import type { PaneSnapshot, StartOptions, TabSnapshot } from "../src/shared/types.ts";
 
 let state: string;
 let path: string;
@@ -115,24 +115,43 @@ test("the build stamp is the time of the main bundle; only a newer build takes o
   ]);
 });
 
-test("a pane that comes back waits for its stdin document again until the snapshot has it", () => {
+test("a pane that comes back keeps its tabs, and waits for its stdin document only while a tab waits", () => {
   const start = { root: "/r", openPath: null, waitToken: "t" } as unknown as StartOptions;
-  const empty = { version: 1, active: 0, tabs: [] } as PaneSnapshot;
-  const piped = { ...empty, stdin: { "stdin:x": { text: "x", title: null, base: "/" } } };
+  const tab = { root: "/r", finder: false, history: [], index: 0 } as unknown as TabSnapshot;
+  const waiting = { version: 1, active: 0, tabs: [tab], waiting: 0 } as PaneSnapshot;
+  const piped = {
+    version: 1,
+    active: 0,
+    tabs: [tab],
+    stdin: { "stdin:x": { text: "x", title: null, base: "/" } },
+  } as PaneSnapshot;
+  // The user closed the stdin tab and has other tabs: keep them, and do not wait again.
+  const closed = { version: 1, active: 1, tabs: [tab, tab] } as PaneSnapshot;
+  expect(restartStart(start, closed, false)).toEqual({
+    start: { ...start, waitToken: null, snapshot: closed },
+    resend: false,
+  });
   // The snapshot has the document: the page must not wait for it again.
   expect(restartStart(start, piped, false)).toEqual({
     start: { ...start, waitToken: null, snapshot: piped },
     resend: false,
   });
-  // No document in the snapshot yet: wait with the token, so that the sender finds the pane.
-  expect(restartStart(start, empty, false)).toEqual({ start, resend: false });
+  // A tab still waits: keep the tabs and the token, so that the sender finds the pane.
+  expect(restartStart(start, waiting, false)).toEqual({
+    start: { ...start, snapshot: waiting },
+    resend: false,
+  });
   expect(restartStart(start, null, false)).toEqual({ start, resend: false });
   // This pane CLI sent the document already: it sends it again.
-  expect(restartStart(start, empty, true)).toEqual({ start, resend: true });
+  expect(restartStart(start, waiting, true)).toEqual({
+    start: { ...start, snapshot: waiting },
+    resend: true,
+  });
+  expect(restartStart(start, null, true)).toEqual({ start, resend: true });
   // A pane with no stdin document.
   const plain = { ...start, waitToken: null };
-  expect(restartStart(plain, empty, false)).toEqual({
-    start: { ...plain, snapshot: empty },
+  expect(restartStart(plain, closed, false)).toEqual({
+    start: { ...plain, snapshot: closed },
     resend: false,
   });
   expect(restartStart(plain, null, false)).toEqual({ start: plain, resend: false });

@@ -155,3 +155,46 @@ test("a page gives no snapshot while it restores one", async () => {
   expect(during).toBeNull();
   expect(await page.eval("window.mdbRemote.snapshot().tabs.length")).toBe(1);
 });
+
+const notes = (token: string) =>
+  `window.mdbRemote.open({ path: "stdin:title:Notes", root: abs("test/fixtures/pages"), heading: null, mode: "tab", token: ${JSON.stringify(token)}, content: { key: "stdin:title:Notes", text: "# Notes\\n\\nPiped.", title: "Notes" } }).then((x) => x.result)`;
+
+test("the snapshot of a page that waits for its stdin document names the tab that waits", async () => {
+  page = await openPage({ args: ["test/fixtures/pages", "--wait-token=t"] });
+  await page.eval(HELPERS);
+  await expect.poll(() => page.eval(`window.mdbRemote.snapshot()?.waiting ?? null`)).toBe(0);
+  expect(await page.eval(notes("t"))).toBe("tab");
+  await expect.poll(() => page.eval(`document.title`)).toBe("Notes");
+  expect(await page.eval(`window.mdbRemote.snapshot()?.waiting ?? null`)).toBeNull();
+});
+
+test("a page that comes back while a tab waits keeps its tabs, and the document lands in that tab", async () => {
+  const pages = join(import.meta.dirname, "..", "fixtures", "pages");
+  page = await openPage({
+    args: ["test/fixtures/pages", "--wait-token=t"],
+    snapshot: {
+      version: 1,
+      active: 1,
+      tabs: [
+        {
+          root: pages,
+          finder: false,
+          history: [{ path: join(pages, "usage.md"), scroll: 0 }],
+          index: 0,
+        },
+        { root: pages, finder: false, history: [], index: -1 },
+      ],
+      waiting: 1,
+    },
+  });
+  await page.eval(HELPERS);
+  await expect.poll(() => page.eval(`document.querySelectorAll(".tab").length`)).toBe(2);
+  // The tab waits again, so that it shows the file list if the document does not come.
+  expect(await page.eval(`window.mdbRemote.snapshot()?.waiting ?? null`)).toBe(1);
+  await page.eval(notes("t"));
+  await expect
+    .poll(() =>
+      page.eval(`[...document.querySelectorAll(".tab .tab-label")].map((t) => t.textContent)`),
+    )
+    .toEqual(["mdb usage guide", "Notes"]);
+});

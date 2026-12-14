@@ -128,6 +128,8 @@ export interface PaneSnapshot {
   tabs: TabSnapshot[];
   /** The stdin documents of the tabs. The main process adds them: the page does not keep them. */
   stdin?: Record<string, StdinDoc>;
+  /** The tab that waits for the stdin document of the CLI that started the page. */
+  waiting?: number;
 }
 
 export interface MdbBridge {

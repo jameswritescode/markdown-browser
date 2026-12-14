@@ -40,9 +40,10 @@ export type DaemonMessage =
 
 /**
  * The start options for a pane that comes back in a new daemon, and if the pane CLI must send its
- * stdin document again. A pane that waits for a stdin document (`waitToken`) has it only when the
- * snapshot has a stdin document. Until then the pane waits with its token again, so that the CLI
- * that sends the document finds the pane. `sent` is true when this pane CLI sent it already.
+ * stdin document again. The pane always comes back with the tabs of its snapshot. A pane that
+ * waits for a stdin document (`waitToken`) keeps its token while no snapshot shows that the
+ * document came: no snapshot yet, or a tab still waits (`waiting`). Thus the CLI that sends the
+ * document finds the pane. `sent` is true when this pane CLI sent it already.
  */
 export function restartStart(
   start: StartOptions,
@@ -50,9 +51,10 @@ export function restartStart(
   sent: boolean,
 ): { start: StartOptions; resend: boolean } {
   const hasStdin = Object.keys(snapshot?.stdin ?? {}).length > 0;
-  if (start.waitToken && !hasStdin) return { start, resend: sent };
-  if (snapshot) return { start: { ...start, waitToken: null, snapshot }, resend: false };
-  return { start, resend: false };
+  const waits =
+    start.waitToken !== null && !hasStdin && (!snapshot || snapshot.waiting !== undefined);
+  const next = { ...start, ...(snapshot && { snapshot }), ...(!waits && { waitToken: null }) };
+  return { start: next, resend: waits && sent };
 }
 
 /** The build of the mdb in `packageRoot`: the time of its main bundle, or 0 when it is missing. */
