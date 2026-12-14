@@ -14,6 +14,7 @@ import type { StartOptions } from "../shared/types.ts";
 import { ContextMenu, type MenuItem } from "./context-menu.tsx";
 import { attachIpc } from "./ipc.ts";
 import { lockNavigation, resetZoomOnLoad } from "./navigation.ts";
+import { oncePerValue } from "./once-per-value.ts";
 
 const PAGE_URL = pathToFileURL(join(__dirname, "..", "page", "index.html")).href;
 const PRELOAD = join(__dirname, "preload.js");
@@ -113,14 +114,18 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
   if (options.background === "transparent") root.setClearColor([0, 0, 0, 0]);
   if (config.fps) root.setRender({ maxFps: config.fps });
 
-  const attach = (contents: WebContents) => {
+  // Each render gives the ref again. A new session there would lose the stdin documents and the
+  // watchers of the page.
+  const setUpPage = oncePerValue((contents: WebContents) => {
+    lockNavigation(contents, PAGE_URL);
+    resetZoomOnLoad(contents);
     detachIpc?.();
     detachIpc = attachIpc(options, contents, {
       copy: (text) => root.setClipboard(text),
       quit: () => pane.stop(),
       ready: () => config.ready?.(pane),
     });
-  };
+  });
 
   function App() {
     const [menu, setMenu] = useState<PageMenu | null>(null);
@@ -134,12 +139,8 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
       <>
         <WebView
           ref={(handle: WebViewHandle | null) => {
-            if (handle && handle !== view) {
-              lockNavigation(handle.webContents, PAGE_URL);
-              resetZoomOnLoad(handle.webContents);
-              attach(handle.webContents);
-            }
             view = handle;
+            setUpPage(handle?.webContents ?? null);
           }}
           src={PAGE_URL}
           preload={PRELOAD}
