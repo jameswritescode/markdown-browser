@@ -120,3 +120,17 @@ test("a pane that registers after the give-up time still gets the kept documents
   record.withdraw();
   server.close();
 });
+
+test("the wait for a ready pane ends when the daemon does not show it in time", async () => {
+  // The mdb of the pane waits for a daemon that does not answer: the CLI must not wait forever.
+  const splitAt = Date.now();
+  markWaiting({ tab: "w:1", token: "t" }).ready();
+  const sent = sendWhenStarted("t", launch, content, () => false);
+  await vi.advanceTimersByTimeAsync(70_000);
+  expect(await settled(sent)).toBe(false);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await sent).toEqual({ problem: "mdb: mdb did not start within 15s" });
+  const found = waitForSplit("w:1", new Set(), splitAt);
+  await vi.advanceTimersByTimeAsync(80_000);
+  expect(await found).toBeNull();
+});

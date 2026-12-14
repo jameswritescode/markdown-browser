@@ -1,7 +1,7 @@
 import { type StdinContent, sendControl } from "../core/control.ts";
 import type { LostDocument, Queue } from "../core/queue.ts";
 import { instanceSocket, listInstances } from "../core/registry.ts";
-import { listWaiting, longWait, stillWaits } from "../core/waiting.ts";
+import { listWaiting, longWait, stillWaits, type WaitingInfo } from "../core/waiting.ts";
 import type { Launch } from "../shared/types.ts";
 
 export const REGISTER_TIMEOUT_MS = 15_000;
@@ -45,13 +45,12 @@ export async function sendWhenStarted(
   const limit = openedAt ? DAEMON_REGISTER_MS : REGISTER_TIMEOUT_MS;
   let deadline = Date.now() + limit;
   let told = false;
+  const extend = startingDeadline();
   while (Date.now() < deadline) {
     if (stopped()) return null;
     if (openedAt) deadline = (openedAt() ?? Date.now()) + limit;
-    // While the mdb of the new pane runs, it has its own time limits: a pane can wait for its
-    // size until the terminal shows it, and a ready pane can take 60s to start the daemon.
     const waiting = listWaiting().find((found) => found.token === token);
-    if (waiting) deadline = Math.max(deadline, Date.now() + REGISTER_TIMEOUT_MS);
+    deadline = extend(deadline, waiting);
     if (waiting && stillWaits(waiting)) {
       if (!told && longWait(waiting)) {
         process.stderr.write(`mdb: ${WAITING_NOTE}\n`);
@@ -75,6 +74,24 @@ export async function sendWhenStarted(
 }
 
 /**
+ * Moves the deadline on while the mdb of a new pane runs: with no limit while the pane waits for
+ * the terminal to show it, and for the time a daemon start can take once the pane is ready.
+ */
+function startingDeadline() {
+  let readyAt: number | null = null;
+  return (deadline: number, waiting: WaitingInfo | undefined): number => {
+    if (!waiting) return deadline;
+    const now = Date.now();
+    if (!waiting.ready) {
+      readyAt = null;
+      return Math.max(deadline, now + REGISTER_TIMEOUT_MS);
+    }
+    readyAt ??= now;
+    return Math.max(deadline, Math.min(now, readyAt + DAEMON_REGISTER_MS) + REGISTER_TIMEOUT_MS);
+  };
+}
+
+/**
  * Waits for the mdb that a split started in `tab`: "registered" when its pane is registered,
  * "waiting" when it waits for the terminal to show the pane, and null when it did not start.
  * `before` has the sockets of the panes from before the split.
@@ -85,13 +102,13 @@ export async function waitForSplit(
   splitAt: number,
 ): Promise<"registered" | "waiting" | null> {
   let deadline = Date.now() + REGISTER_TIMEOUT_MS;
+  const extend = startingDeadline();
   while (Date.now() < deadline) {
     if (listInstances().some((instance) => !before.has(instance.socket) && instance.tab === tab))
       return "registered";
     const waits = listWaiting().filter((found) => found.tab === tab && found.since >= splitAt);
     if (waits.some((found) => longWait(found))) return "waiting";
-    // The mdb of the pane runs and has its own time limits, for example to start the daemon.
-    if (waits.length) deadline = Math.max(deadline, Date.now() + REGISTER_TIMEOUT_MS);
+    deadline = extend(deadline, waits.find((found) => !found.ready) ?? waits[0]);
     await sleep(100);
   }
   return null;
