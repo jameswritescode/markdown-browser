@@ -24,6 +24,7 @@ const passed = result.alive && result.graphics && result.errors.length === 0;
 if (!passed && !result.graphics) {
   // No frame: show what mdb wrote to the terminal, with no escape codes.
   const text = readFileSync(join(outDir, "pty.out"), "utf8")
+    // oxlint-disable-next-line no-control-regex -- terminal escape codes start with ESC
     .replace(/\x1b(\[[0-9;?]*[a-zA-Z]|\][^\x07\x1b]*(\x07|\x1b\\)|_[^\x1b]*\x1b\\)/g, "")
     .replace(/\r/g, "");
   console.log("mdb wrote:");
