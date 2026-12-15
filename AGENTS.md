@@ -23,19 +23,20 @@ Read these documents before you change code:
 
 ## Commands
 
-| Command             | Use                                                            |
-| ------------------- | -------------------------------------------------------------- |
-| `pnpm build`        | Builds `dist/` with esbuild. `dist/` is not in git.            |
-| `pnpm test`         | Unit tests (vitest).                                           |
-| `pnpm test:page`    | Builds, then runs the page tests in `test/page/` (vitest).     |
-| `pnpm test:all`     | Runs `pnpm test`, then `pnpm test:page`.                       |
-| `pnpm typecheck`    | TypeScript.                                                    |
-| `pnpm lint`         | oxlint.                                                        |
-| `pnpm format`       | Formats all files with oxfmt. `pnpm format:check` only checks. |
-| `pnpm smoke [path]` | Starts the real mdb in a pseudo-terminal for 6 seconds.        |
-| `pnpm smoke:linux`  | Installs mdb on Linux in a container, and runs the smoke test. |
-| `pnpm stress`       | Crashes and upgrades the mdb daemon of 6 panes, 6 times.       |
-| `node bin/mdb.js …` | Runs your copy of mdb. Run `pnpm build` first.                 |
+| Command             | Use                                                             |
+| ------------------- | --------------------------------------------------------------- |
+| `pnpm build`        | Builds `dist/` with esbuild. `dist/` is not in git.             |
+| `pnpm test`         | Unit tests (vitest).                                            |
+| `pnpm test:page`    | Builds, then runs the page tests in `test/page/` (vitest).      |
+| `pnpm test:smoke`   | Builds, then starts the real mdb in a pseudo-terminal.          |
+| `pnpm test:all`     | Runs the unit tests, the page tests, and the smoke tests.       |
+| `pnpm typecheck`    | TypeScript.                                                     |
+| `pnpm lint`         | oxlint.                                                         |
+| `pnpm format`       | Formats all files with oxfmt. `pnpm format:check` only checks.  |
+| `pnpm smoke [path]` | Runs one smoke test on a file or folder, and prints the result. |
+| `pnpm smoke:linux`  | Installs mdb on Linux in a container, and runs the smoke test.  |
+| `pnpm stress`       | Crashes and upgrades the mdb daemon of 6 panes, 6 times.        |
+| `node bin/mdb.js …` | Runs your copy of mdb. Run `pnpm build` first.                  |
 
 Before you commit, these must pass:
 
@@ -43,7 +44,7 @@ Before you commit, these must pass:
 pnpm test:all && pnpm typecheck && pnpm lint && pnpm format:check
 ```
 
-Run `pnpm smoke` too when you change the main process, the CLI, or the build. Run `pnpm smoke:linux` too when you change how mdb starts Electron, or the package.
+Run `pnpm smoke:linux` too when you change how mdb starts Electron, or the package.
 
 ## How to work
 

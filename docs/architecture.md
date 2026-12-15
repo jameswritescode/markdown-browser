@@ -223,9 +223,9 @@ One Electron process (the daemon) shows all the mdb panes of the user. With `MDB
 | `pnpm test`                                        | Unit tests (vitest) in `test/`. They test `src/core`, the CLI logic, the file watchers, and the pure page modules.                                                     |
 | `pnpm test:page`                                   | Opens the real page offscreen in Electron, and runs the vitest tests in `test/page/`: keys, clicks, page checks, and screenshots. The screenshots go to `build/page/`. |
 | `pnpm test:all`                                    | Runs `pnpm test`, then `pnpm test:page`.                                                                                                                               |
-| `pnpm smoke`                                       | Starts mdb in a pseudo-terminal for 6 seconds. It makes sure that mdb stays open, sends kitty graphics, and writes no errors.                                          |
+| `pnpm test:smoke`                                  | Starts mdb in a pseudo-terminal, with the daemon and with its own Electron. It makes sure that mdb draws, stays open, and writes no errors.                            |
 | `pnpm typecheck`, `pnpm lint`, `pnpm format:check` | TypeScript, oxlint, and oxfmt.                                                                                                                                         |
 
 For how to use these tools, read [Testing mdb](testing.md).
 
-The page tests use `src/dev/page-driver.ts`. The driver uses the real IPC handlers from `src/main/ipc.ts`, but not pixel. Thus they test the page and the main process logic, but not the drawing in the terminal or the terminal keys. Use `pnpm smoke` and a real terminal for those.
+The page tests use `src/dev/page-driver.ts`. The driver uses the real IPC handlers from `src/main/ipc.ts`, but not pixel. Thus they test the page and the main process logic, but not the drawing in the terminal or the terminal keys. Use the smoke tests and a real terminal for those.
