@@ -29,3 +29,37 @@ jobs:
         with:
           name: page-tests
           path: build/page
+
+  # mdb is for macOS, but users install it on Linux too. 1.0.0 did not start there.
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+
+      - name: Install the libraries of Electron
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libgtk-3-0t64 libgbm1
+          libasound2t64 libxcomposite1 libxdamage1 libxrandr2 libxkbcommon0 libpango-1.0-0
+          libcairo2 libxshmfence1
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm test
+
+      # Ubuntu blocks the user namespaces of the Chromium sandbox, so mdb sets up AppArmor here.
+      - run: pnpm test:smoke
+
+      # mdb installed with npm in a container, as a user that is not root.
+      - run: pnpm smoke:linux
+
+      - name: Keep the smoke test output when a check fails
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-smoke
+          path: |
+            build/smoke
+            build/linux
