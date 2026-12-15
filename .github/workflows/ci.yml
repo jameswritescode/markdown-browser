@@ -53,7 +53,9 @@ jobs:
       # Ubuntu blocks the user namespaces of the Chromium sandbox, so mdb sets up AppArmor here.
       - run: pnpm test:smoke
 
-      # mdb installed with npm in a container, as a user that is not root.
+      # mdb installed with npm in a container, as a user that is not root. The container cannot
+      # set up AppArmor for the host, and the step before tests that, so lift the block here.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: pnpm smoke:linux
 
       - name: Keep the smoke test output when a check fails
