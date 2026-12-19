@@ -11,6 +11,7 @@ import {
 import { screen, type WebContents } from "@zenbu-labs/pixel/electron";
 import { useEffect, useState } from "react";
 import { hasDisplay } from "../core/display.ts";
+import { terminalTitle } from "../core/terminal-title.ts";
 import type { StartOptions } from "../shared/types.ts";
 import { ContextMenu, type MenuItem } from "./context-menu.tsx";
 import { attachIpc } from "./ipc.ts";
@@ -123,7 +124,11 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
   const pane: Pane = {
     root,
     contents: () => view?.webContents ?? null,
-    stop: () => root.stop(),
+    stop: () => {
+      // The terminal keeps the last title. An empty one gives the title back to the terminal.
+      root.setTitle("");
+      root.stop();
+    },
   };
 
   if (options.background === "transparent") root.setClearColor([0, 0, 0, 0]);
@@ -135,6 +140,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
   const setUpPage = oncePerValue((contents: WebContents) => {
     lockNavigation(contents, PAGE_URL);
     resetZoomOnLoad(contents, () => zoom);
+    contents.on("page-title-updated", (_event, title) => root.setTitle(terminalTitle(title)));
     detachIpc?.();
     detachIpc = attachIpc(options, contents, {
       copy: (text) => root.setClipboard(text),

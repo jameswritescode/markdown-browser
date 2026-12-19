@@ -76,7 +76,7 @@ test("tabs open, switch, keep their own state, show file changes, and close", as
       {
         labels: ["Markdown showcase", "mdb usage guide", "Files · pages"],
         active: 2,
-        title: "mdb",
+        title: "pages",
       },
       true,
       "enter open · / search text · esc clear · ctrl+c quit · ctrl+t new tab · ctrl+w close",
@@ -192,7 +192,7 @@ test("tabs open, switch, keep their own state, show file changes, and close", as
         "Files · pages",
       ],
       active: 5,
-      title: "mdb",
+      title: "pages",
     });
   await page.click(".tab.active .tab-close");
   expect(await page.eval(`[T.state(), document.querySelectorAll('.tab-pane').length]`)).toEqual([

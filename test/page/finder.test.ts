@@ -16,6 +16,7 @@ const query = () => page.eval<string>("document.querySelector('.query')?.value")
 
 test("the finder filters by name, searches the text, and opens the selected file", async () => {
   await open();
+  expect(await page.eval("document.title")).toBe("docs");
   await page.shot("1-list");
   await page.type("gst");
   await page.shot("2-filter-gst");
