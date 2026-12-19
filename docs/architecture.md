@@ -82,6 +82,7 @@ Many finders and readers can exist at the same time. Thus they obey these rules:
 - Each finder and reader has a `window` key listener. The listener does nothing when `isActive()` is false. Only the front tab is active.
 - `CSS.highlights` (the find highlights) is shared by the whole page. Only the active reader paints it. When a tab comes to the front, its reader paints its own matches again.
 - The reader does not watch files and does not set `document.title`. It calls `onState()`, and `tabs.ts` does these jobs for all the tabs.
+- `document.title` is the name of the front tab: the title of its document, or the folder of its file list (`pageTitle` in `tab-labels.ts`). The main process gets each change (`page-title-updated`), and gives the terminal the title `mdb · <name>` through pixel (`root.setTitle`). `terminalTitle` (`src/core/terminal-title.ts`) makes the title. It removes control characters, because a document sets the name, and a control character could end the title sequence and start a different one. It also cuts a long name. When the pane stops, mdb sets an empty title, so that the terminal shows its own title again.
 - `tabs.ts` handles `ctrl+t`, `ctrl+w`, `ctrl+h`, and `ctrl+l` in the capture phase. Thus the keys never get to a text field. For example, `ctrl+h` in a text field does not delete a character.
 
 ### Snapshots

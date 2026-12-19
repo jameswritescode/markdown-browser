@@ -3,7 +3,7 @@ import type { PaneSnapshot, StartOptions } from "../shared/types.ts";
 import { el } from "./dom.ts";
 import { stepMatch } from "./find.ts";
 import { createTab, type Tab } from "./tab.ts";
-import { tabLabels } from "./tab-labels.ts";
+import { pageTitle, tabLabels } from "./tab-labels.ts";
 import { type OpenMode, routeOpen } from "./tab-route.ts";
 
 export interface RemoteOpen {
@@ -92,7 +92,10 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
     window.mdb.watch([...paths]);
     const roots = new Set(tabs.filter((tab) => tab.path() === null).map((tab) => tab.root()));
     window.mdb.watchFolders([...roots]);
-    document.title = tabs[active]?.title() ?? "mdb";
+    const front = tabs[active];
+    document.title = front
+      ? pageTitle({ path: front.path(), root: front.root(), title: front.title() })
+      : "mdb";
     paintBar();
   };
 

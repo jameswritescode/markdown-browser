@@ -145,6 +145,8 @@ Each tab has its own folder, back and forward history, scroll position, and find
 
 A tab shows the title of its document, as the file list does. If the document has no title, the tab shows the file name. When two tabs have the same title, the tab also shows the file name, or the name of the folder if the file names are also the same. The status line shows the full path and the position of the tab, for example `plan.md · 2 of 3 · 40%`.
 
+mdb also gives the terminal a title for the pane: `mdb · ` and the title of the document in the front tab, for example `mdb · Tabs plan`. For a file list, the title has the name of the folder. Your terminal shows the title on its tab or its pane. When mdb stops, it removes its title.
+
 When the file of a tab that you do not see changes, mdb shows the new document in that tab and puts a dot on the tab. The dot goes away when you go to the tab.
 
 mdb can only see `ctrl+h` and `ctrl+l` if your terminal uses the kitty keyboard protocol. Ghostty, kitty, and cmux use it. In a different terminal, `ctrl+h` can be the same as `backspace`. Click the tabs instead.

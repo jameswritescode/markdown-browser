@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { tabLabels } from "../src/page/tab-labels.ts";
+import { pageTitle, tabLabels } from "../src/page/tab-labels.ts";
 
 test("a tab shows its document's title, as the file list does", () => {
   expect(tabLabels([{ path: "/r/plan.md", root: "/r", title: "Tabs plan" }])).toEqual([
@@ -35,4 +35,15 @@ test("a stdin tab shows its title, with no suffix", () => {
       { path: "stdin:3", root: "/r", title: null },
     ]),
   ).toEqual(["Work summary", "Notes", "Notes", "stdin"]);
+});
+
+test("the page title is the document's title, as its tab shows it alone", () => {
+  expect(pageTitle({ path: "/r/plan.md", root: "/r", title: "Tabs plan" })).toBe("Tabs plan");
+  expect(pageTitle({ path: "/r/plan.md", root: "/r", title: null })).toBe("plan.md");
+  expect(pageTitle({ path: "stdin:1", root: "/r", title: null })).toBe("stdin");
+});
+
+test("the page title of a file list is its folder", () => {
+  expect(pageTitle({ path: null, root: "/x/docs", title: null })).toBe("docs");
+  expect(pageTitle({ path: null, root: "/", title: null })).toBe("/");
 });
