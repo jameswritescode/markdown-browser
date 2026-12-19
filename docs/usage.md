@@ -110,6 +110,10 @@ prefix = "ctrl+a"
 | A link to a different local file              | Finder shows the file. mdb does not open it.   |
 | A web link                                    | Your default browser opens the link.           |
 
+In Rex, the browser of the computer that you use opens a web link. This is also true when mdb runs on a different computer, such as a server. For this, Remote Control must be on in the Rex app.
+
+A Linux computer with no display cannot open a browser. If mdb cannot open a web link, it copies the link address to the clipboard, and shows a note next to the link. If Rex gives a cause, the note shows it.
+
 ### Changes to the file
 
 mdb shows the changes to the document when the file changes. mdb keeps the scroll position. This also occurs in tabs that you do not see. For more information, read [Tabs](#tabs).
@@ -358,7 +362,7 @@ These keys work in the file list and in a document.
 | `ctrl+h`, `ctrl+l` | Go to the previous or the next tab.                                  |
 | `ctrl+0`           | Set the zoom of the page for the display that has the mouse pointer. |
 
-If the page is too large or too small, for example on a second monitor, move the mouse pointer to the pane and press `ctrl+0`. mdb can only see `ctrl+0` if your terminal uses the kitty keyboard protocol.
+If the page is too large or too small, for example on a second monitor, move the mouse pointer to the pane and press `ctrl+0`. On a computer with no display, such as a Linux server, mdb cannot see your display. There, mdb finds the scale of your display from the size of the terminal cells, when it starts and when you press `ctrl+0`. mdb can only see `ctrl+0` if your terminal uses the kitty keyboard protocol.
 
 ### Document keys
 

@@ -10,6 +10,7 @@ export interface Command {
     | "eval"
     | "shot"
     | "clipboard"
+    | "opened"
     | "twin-eval";
   args: unknown[];
 }

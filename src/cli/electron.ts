@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { hasDisplay } from "../core/display.ts";
 
 /** The file of pixel with its Linux sandbox check. pixel does not export it. */
 export const SANDBOX_MODULE = "dist/sandbox.js";
@@ -17,10 +18,11 @@ export function electronLaunch(
   if (platform === "darwin")
     return { binary: join(dist, "Electron.app", "Contents", "MacOS", "pixel"), chromiumArgs: [] };
   // With no display, Chromium on Linux reports a screen of 1x1 unless it is told otherwise.
-  const headless = !env.DISPLAY && !env.WAYLAND_DISPLAY;
   return {
     binary: join(dist, "pixel"),
-    chromiumArgs: headless ? ["--ozone-platform=headless", "--screen-info={8192x8192}"] : [],
+    chromiumArgs: hasDisplay(env, platform)
+      ? []
+      : ["--ozone-platform=headless", "--screen-info={8192x8192}"],
   };
 }
 

@@ -407,7 +407,12 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     else if (target.kind === "doc" && target.exists) await navigate(target.path, target.anchor);
     else if (target.kind === "doc") showLinkNotice(link, `Not found: ${href}`);
     else if (target.kind === "file") window.mdb.reveal(target.path);
-    else window.mdb.openExternal(target.url);
+    else {
+      const { opened, problem } = await window.mdb.openExternal(target.url);
+      if (opened) return;
+      window.mdb.copy(target.url);
+      showLinkNotice(link, `${problem ?? "Cannot open the link here."} Copied the link address.`);
+    }
   });
 
   const unsubscribe = window.mdb.onChanged(async (path) => {

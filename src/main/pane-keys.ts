@@ -20,3 +20,15 @@ export function displayZoom(started: number, current: number): number {
   const zoom = current / started;
   return Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
 }
+
+// Rex cells are 18 pixels high on a display of scale 1, with the font size that Rex starts with.
+const CELL_HEIGHT = 17;
+
+/**
+ * The scale of the display that shows the terminal, from the height of a cell in pixels. mdb uses
+ * it when it cannot see the display, for example on a server.
+ */
+export function cellDisplayScale(cellHeight: number): number {
+  const scale = Math.round(cellHeight / CELL_HEIGHT);
+  return scale >= 1 ? scale : 1;
+}

@@ -33,9 +33,11 @@ async function run(): Promise<void> {
       const value =
         action === "clipboard"
           ? page.clipboard
-          : action === "twin-eval"
-            ? await twin?.eval(args[0] as string)
-            : await (page[action] as (...a: unknown[]) => Promise<unknown>)(...args);
+          : action === "opened"
+            ? page.opened
+            : action === "twin-eval"
+              ? await twin?.eval(args[0] as string)
+              : await (page[action] as (...a: unknown[]) => Promise<unknown>)(...args);
       send({ id, value: value ?? null });
     } catch (error) {
       send({ id, error: error instanceof Error ? error.message : String(error) });
