@@ -64,19 +64,19 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 
 ### The Page object
 
-| Call                         | Result                                                                                       |
-| ---------------------------- | -------------------------------------------------------------------------------------------- |
-| `page.key("b", ["control"])` | Pushes a key, with modifiers if you give them. Use Electron key names, for example `Escape`. |
-| `page.type("plan")`          | Types the text, one character at a time.                                                     |
-| `page.click(selector)`       | Clicks the center of the element. Fails if the selector finds no element.                    |
-| `page.hover(selector)`       | Moves the mouse to the center of the element. Fails if the selector finds no element.        |
-| `page.scroll(700)`           | Scrolls the reader (or the page) down by the number of pixels.                               |
-| `page.eval(code)`            | Runs JavaScript in the page and gives the result. If the result is a promise, it waits.      |
-| `page.twinEval(code)`        | Runs JavaScript in the twin page (see `twin` below), as `page.eval` does.                    |
-| `page.shot("top")`           | Saves `top.png` and `top.txt` in `build/page/<test file>/`.                                  |
-| `page.clipboard()`           | Gives the text that the page copied with `window.mdb.copy`, in order.                        |
-| `page.opened()`              | Gives the web links that the page opened, in order. The test does not open a browser.        |
-| `page.log`                   | The console messages of the page, and `quit` when the page asked mdb to quit.                |
+| Call                         | Result                                                                                                      |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `page.key("b", ["control"])` | Pushes a key, with modifiers if you give them. Use Electron key names, for example `Escape`.                |
+| `page.type("plan")`          | Types the text, one character at a time.                                                                    |
+| `page.click(selector)`       | Clicks the center of the element. Fails if the selector finds no element.                                   |
+| `page.hover(selector)`       | Moves the mouse to the center of the element. Fails if the selector finds no element.                       |
+| `page.scroll(700)`           | Scrolls the reader (or the page) down by the number of pixels.                                              |
+| `page.eval(code)`            | Runs JavaScript in the page and gives the result. If the result is a promise, it waits.                     |
+| `page.twinEval(code)`        | Runs JavaScript in the twin page (see `twin` below), as `page.eval` does.                                   |
+| `page.shot("top")`           | Saves `top.png` and `top.txt` in `build/page/<test file>/`. Tries again when Chromium has no frame to copy. |
+| `page.clipboard()`           | Gives the text that the page copied with `window.mdb.copy`, in order.                                       |
+| `page.opened()`              | Gives the web links that the page opened, in order. The test does not open a browser.                       |
+| `page.log`                   | The console messages of the page, and `quit` when the page asked mdb to quit.                               |
 
 `openPage` takes `args` (the `mdb` arguments), and also `cwd`, `width`, `height`, `theme`, `background`, `twin`, `snapshot`, and `cannotOpenLinks`. `args` are relative to `cwd`. The default `cwd` is the repository root.
 
@@ -91,7 +91,7 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 ### Write a good page test
 
 - **Prove the test first.** Write the test with the values that you want. Run it before you change the code, and make sure that it fails for the correct reason. Then change the code, and run it again.
-- **Wait for a result, not for a time.** Use `await expect.poll(() => page.eval(…)).toBe(…)`. `expect.poll` tries again until the result is correct or 5 seconds pass.
+- **Wait for a result, not for a time.** Use `await expect.poll(() => page.eval(…)).toBe(…)`. `expect.poll` tries again until the result is correct or 5 seconds pass. A key gets to the page after `page.key` returns. Thus, after a key, poll for what the key does. A read that runs one time can come before the key, and the test then fails on a slow computer.
 - **Use `sleep` only to show that something does not change.** A poll passes at once if the value is already correct. For example, to show that a file change in a background tab does not change the front tab, wait, then check. A file change needs more than 500 ms, because the watchers wait before they tell the page.
 - **Do not poll code that changes the page.** `expect.poll` can run the code many times. Run code such as `T.open(…)` or `scrollTop = 400` once with `await page.eval(…)`, and then poll for the result.
 - **Use fixture documents, not the real docs.** Open files in `test/fixtures/`, or make them in `build/page-files/` with `makeFiles` and `writeFile`. Give each test file its own folder, because vitest runs the test files at the same time. Only the showcase test uses `docs/showcase.md`, because it checks that document. Do not change `test/fixtures/pages/` to show a new feature: change `docs/showcase.md`.

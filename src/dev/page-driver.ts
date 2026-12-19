@@ -6,6 +6,7 @@ import { parseArgs } from "../core/args.ts";
 import type { PaneSnapshot } from "../shared/types.ts";
 import { attachIpc } from "../main/ipc.ts";
 import { lockNavigation } from "../main/navigation.ts";
+import { retry } from "./retry.ts";
 
 export type Modifier = "meta" | "control" | "shift" | "alt";
 
@@ -159,7 +160,9 @@ export async function openPage(config: PageConfig, events: PageEvents) {
     /** Saves `<name>.png` and `<name>.txt` (the text of the page) in `out`. */
     async shot(out: string, name: string) {
       await sleep(150);
-      const image = await contents.capturePage();
+      // In an offscreen window, Chromium now and then has no frame to copy, and the capture
+      // fails with "UnknownVizError". The next capture works.
+      const image = await retry(() => contents.capturePage(), 5, 100);
       writeFileSync(join(out, `${name}.png`), image.toPNG());
       const text = (await contents.executeJavaScript("document.body.innerText")) as string;
       writeFileSync(join(out, `${name}.txt`), text);
