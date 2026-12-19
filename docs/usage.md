@@ -351,11 +351,14 @@ For more information about panes, read [Panes and coding agents](#panes-and-codi
 
 These keys work in the file list and in a document.
 
-| Key                | Action                                                 |
-| ------------------ | ------------------------------------------------------ |
-| `ctrl+t`           | Open a new tab. The new tab shows the file list.       |
-| `ctrl+w`           | Close the tab. When you close the last tab, mdb stops. |
-| `ctrl+h`, `ctrl+l` | Go to the previous or the next tab.                    |
+| Key                | Action                                                               |
+| ------------------ | -------------------------------------------------------------------- |
+| `ctrl+t`           | Open a new tab. The new tab shows the file list.                     |
+| `ctrl+w`           | Close the tab. When you close the last tab, mdb stops.               |
+| `ctrl+h`, `ctrl+l` | Go to the previous or the next tab.                                  |
+| `ctrl+0`           | Set the zoom of the page for the display that has the mouse pointer. |
+
+If the page is too large or too small, for example on a second monitor, move the mouse pointer to the pane and press `ctrl+0`. mdb can only see `ctrl+0` if your terminal uses the kitty keyboard protocol.
 
 ### Document keys
 
