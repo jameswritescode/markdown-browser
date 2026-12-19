@@ -8,13 +8,14 @@ import {
   WebView,
   type WebViewHandle,
 } from "@zenbu-labs/pixel";
-import type { WebContents } from "@zenbu-labs/pixel/electron";
+import { screen, type WebContents } from "@zenbu-labs/pixel/electron";
 import { useEffect, useState } from "react";
 import type { StartOptions } from "../shared/types.ts";
 import { ContextMenu, type MenuItem } from "./context-menu.tsx";
 import { attachIpc } from "./ipc.ts";
 import { lockNavigation, resetZoomOnLoad } from "./navigation.ts";
 import { oncePerValue } from "./once-per-value.ts";
+import { displayZoom, paneAction } from "./pane-keys.ts";
 
 const PAGE_URL = pathToFileURL(join(__dirname, "..", "page", "index.html")).href;
 const PRELOAD = join(__dirname, "preload.js");
@@ -64,6 +65,17 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
   let view: WebViewHandle | null = null;
   let closeMenu: (() => void) | null = null;
   let detachIpc: (() => void) | null = null;
+  let zoom = 1;
+
+  // pixel takes the scale of the display that has the mouse pointer when the pane starts. The pane
+  // can be on a different display, and then the page is too large or too small. The user presses
+  // the key with the pointer on the display of the pane, and the zoom makes up the difference.
+  function resetZoom(): void {
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const fixed = Number(config.env?.PIXEL_DISPLAY_SCALE) > 0;
+    zoom = fixed ? 1 : displayZoom(root.displayScale, display.scaleFactor);
+    view?.webContents.setZoomFactor(zoom);
+  }
 
   async function copySelection(): Promise<void> {
     const text = (await view?.webContents.executeJavaScript("getSelection().toString()")) as
@@ -79,23 +91,19 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
     ...(config.env && { sessionEnv: config.env }),
     // pixel zooms the page when the terminal's cell size changes, as for a font zoom. A Rex pane
     // that gets its real size after mdb starts looks like one, and the page becomes about 2.3 times
-    // too large. mdb keeps the page at zoom 1, as it does when the page loads.
-    onResize: () => view?.webContents.setZoomFactor(1),
+    // too large. mdb keeps the page at its own zoom, as it does when the page loads.
+    onResize: () => view?.webContents.setZoomFactor(zoom),
     onKey(event) {
       if (event.kind !== "press") return false;
       if (closeMenu) {
         closeMenu();
         if (event.key === "escape") return true;
       }
-      if (event.mods.ctrl && (event.key === "c" || event.key === "q")) {
-        pane.stop();
-        return true;
-      }
-      if (event.mods.super && event.key === "c") {
-        void copySelection();
-        return true;
-      }
-      return false;
+      const action = paneAction(event);
+      if (action === "quit") pane.stop();
+      if (action === "copy") void copySelection();
+      if (action === "reset-zoom") resetZoom();
+      return action !== null;
     },
     ...(config.exit && {
       onExit: (code: number) => {
@@ -118,7 +126,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
   // watchers of the page.
   const setUpPage = oncePerValue((contents: WebContents) => {
     lockNavigation(contents, PAGE_URL);
-    resetZoomOnLoad(contents);
+    resetZoomOnLoad(contents, () => zoom);
     detachIpc?.();
     detachIpc = attachIpc(options, contents, {
       copy: (text) => root.setClipboard(text),

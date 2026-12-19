@@ -170,6 +170,8 @@ The terminal always comes from pixel's `detect`. pixel puts multiplexers, for ex
 
 pixel zooms the page when the cell size of the terminal changes, as for a font zoom. A Rex pane that gets its real size after pixel starts looks like a font zoom, and the page becomes about 2.3 times too large. Thus, on each resize, the main process sets the zoom of the page to 1 (`onResize` in `src/main/pane.tsx`). It also does this when the page loads.
 
+pixel takes the display scale from the display that has the mouse pointer when the pane starts. The pane can be on a different display, for example when the pointer is in a window on a second monitor. Then the page is too large or too small. `ctrl+0` (`paneAction` in `src/main/pane-keys.ts`) reads the scale of the display that has the pointer at that time. It sets the zoom to that scale divided by the start scale (`displayZoom`). The resize and the load keep this zoom. If `PIXEL_DISPLAY_SCALE` is set, the zoom is 1.
+
 To change what mdb does in a different terminal, write a function that takes the pixel `Terminal` and gives a `Host`. Add it to `HOSTS` with the name that pixel gives the terminal.
 
 ## The agent skill
