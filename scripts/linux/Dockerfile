@@ -11,4 +11,5 @@ ENV NPM_CONFIG_PREFIX=/home/reader/.npm-global PATH=/home/reader/.npm-global/bin
 WORKDIR /home/reader
 COPY --chown=reader package.tgz ./
 COPY --chown=reader smoke.mjs scripts/
+COPY --chown=reader run.ts test/smoke/
 RUN npm install -g ./package.tgz

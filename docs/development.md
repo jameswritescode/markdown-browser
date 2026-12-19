@@ -118,4 +118,4 @@ npm lets you add a trusted publisher only to a package that exists. So publish t
 For the full guide, read [Testing mdb](testing.md).
 
 - `pnpm test:page` builds mdb, then runs the page tests in `test/page/`. A page test opens the mdb page in an offscreen window, pushes keys, and checks the page.
-- `pnpm smoke [file or folder]` starts mdb in a pseudo-terminal for 6 seconds. It makes sure that mdb stays open, sends kitty graphics, and writes no errors to its log.
+- `pnpm test:smoke` builds mdb, then starts it in a pseudo-terminal, with the daemon and with its own Electron. It makes sure that mdb draws, stays open, and writes no errors to its logs. `pnpm smoke [file or folder]` runs one smoke test and prints what it found.

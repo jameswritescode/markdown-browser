@@ -29,11 +29,12 @@
     "format:check": "oxfmt --check",
     "build": "node scripts/build.mjs",
     "prepack": "pnpm build",
-    "smoke": "pnpm build && node scripts/smoke.mjs",
+    "smoke": "pnpm build && node --no-warnings scripts/smoke.mjs",
     "smoke:linux": "pnpm build && scripts/linux.sh",
     "stress": "pnpm build && node --no-warnings scripts/stress.mjs",
     "test:page": "pnpm build && vitest run --config vitest.page.config.mts",
-    "test:all": "pnpm test && pnpm test:page"
+    "test:smoke": "pnpm build && vitest run --config vitest.smoke.config.mts",
+    "test:all": "pnpm test && pnpm test:page && pnpm test:smoke"
   },
   "dependencies": {
     "@zenbu-labs/pixel": "0.3.4",
