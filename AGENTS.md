@@ -48,6 +48,22 @@ Run `pnpm smoke:linux` too when you change how mdb starts Electron, or the packa
 
 ## How to work
 
+- **Work in a git worktree.** Do not change files, change the branch, or run `pnpm build` in the main copy of the repository. Other agents can work in the repository at the same time. The `mdb` command of a developer can also run the code of the main copy (see "Install from a local copy" in [docs/development.md](docs/development.md)): a build there changes the mdb that the developer uses. Make a worktree with its own branch for each task, and run `pnpm install` in it. If [worktrunk](https://worktrunk.dev) is installed (the `wt` command), use it. It puts the worktree in the folder that the user set, and prints the path:
+
+  ```sh
+  git fetch origin
+  wt switch --create <branch> --base origin/main --no-cd
+  ```
+
+  If `wt` is not installed, use git:
+
+  ```sh
+  git fetch origin
+  git worktree add ../markdown-browser-<task> -b <branch> origin/main
+  ```
+
+  If the main copy is not on `main`, or has changes that are not yours, leave it as it is, and tell the user.
+
 - **Write the test first.** For logic, write a unit test. For page behavior, write a page test in `test/page/`. Run it, and see it fail for the correct reason before you change the code. [docs/testing.md](docs/testing.md) tells you how.
 - **Look at the page.** After a page change, look at the screenshots in `build/page/`. An `expect` value does not show if the page looks wrong.
 - **Check terminal behavior live.** The page tests do not use the terminal. For panes, the control socket, terminal keys, and the right-click menu, test by hand with `node bin/mdb`. After `pnpm build`, the next `mdb` command moves the open panes to the new build. Close only the panes that you opened, and do not stop the mdb daemon: it shows the panes of other sessions too.
@@ -75,7 +91,7 @@ Run `pnpm smoke:linux` too when you change how mdb starts Electron, or the packa
 
 - Write the subject as a short sentence in the imperative, with a capital letter and no period, for example `Keep the file list up to date when docs are added or removed`. Do not use prefixes such as `feat:`.
 - In the body, tell what changed for the user, and why.
-- Work on a branch. The maintainer squash-merges pull requests into `main`.
+- Work on a branch, in a worktree. The maintainer squash-merges pull requests into `main`.
 
 ## Releases
 
