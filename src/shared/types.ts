@@ -61,7 +61,10 @@ export interface StartOptions {
    * it can find its pane, and give the pane the documents that came while it waited.
    */
   paneId?: string;
-  /** The tabs to show again, after the daemon stopped. The page then ignores the start document. */
+  /**
+   * The tabs to show again, after the daemon stopped or the terminal started mdb again. The page
+   * then ignores the start document.
+   */
   snapshot?: PaneSnapshot;
 }
 
@@ -94,6 +97,8 @@ export interface Launch {
   /** A file or folder was named. A plain pipe then is not read. */
   pathGiven: boolean;
   render: Render;
+  /** The id of the saved tabs to start from (`--resume`), when the terminal starts mdb again. */
+  resume: string | null;
 }
 
 export interface StdinDoc {

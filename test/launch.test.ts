@@ -31,6 +31,7 @@ const launch = (over: Partial<Launch> = {}, openPath: string | null = "/d/a.md")
   title: null,
   pathGiven: openPath !== null,
   render: { fps: null, frames: null, present: null },
+  resume: null,
   ...over,
 });
 const instance = (pid: number, tab: string | null): InstanceInfo => ({
@@ -110,11 +111,11 @@ test("with MDB_DAEMON=0, the split command gives MDB_DAEMON=0 to the new pane", 
 test("the split command starts this mdb with the same options and the tab", () => {
   const command = splitCommand(
     "/usr/bin/node",
-    "/pkg/bin/mdb.js",
+    "/pkg/bin/mdb",
     launch({ split: "right" }, "/d/a.md"),
     "w:1",
   );
-  expect(command).toEqual(["/usr/bin/node", "/pkg/bin/mdb.js", "/d/a.md", "--tab", "w:1"]);
+  expect(command).toEqual(["/usr/bin/node", "/pkg/bin/mdb", "/d/a.md", "--tab", "w:1"]);
   const all = launch({}, "/d/a.md");
   all.start.background = "solid";
   all.start.heading = "Open questions";

@@ -24,7 +24,7 @@ To learn how mdb works, read [mdb architecture](architecture.md).
 
    ```sh
    pnpm build
-   node bin/mdb.js test/fixtures/docs
+   node bin/mdb test/fixtures/docs
    ```
 
 The `dist/` folder is not in git. `pnpm build` makes it.

@@ -26,6 +26,7 @@ test("no arguments browses the working folder", () => {
     title: null,
     pathGiven: false,
     render: { fps: null, frames: null, present: null },
+    resume: null,
   });
 });
 
@@ -99,6 +100,15 @@ test("missing paths are an error", () => {
   expect(parseArgs(["nope.md"], FIXTURES, {})).toEqual({
     error: "mdb: nope.md: no such file or folder",
   });
+});
+
+test("--resume names the saved tabs to start from", () => {
+  expect(parseArgs(["--resume", "p1"], "/w", {})).toMatchObject({ resume: "p1" });
+  expect(parseArgs(["--resume=p1", FIX("README.md")], "/w", {})).toMatchObject({
+    resume: "p1",
+    start: { openPath: FIX("README.md") },
+  });
+  expect(parseArgs(["--resume"], "/w", {})).toEqual({ error: "mdb: --resume takes a value" });
 });
 
 test("non-markdown files are an error", () => {

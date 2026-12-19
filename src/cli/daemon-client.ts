@@ -31,6 +31,8 @@ export interface RunningPane {
   /** The exit code of the pane. */
   exited: Promise<number>;
   stop(): void;
+  /** True when the user ended mdb. False when the terminal or the daemon went away. */
+  byUser(): boolean;
   /** When the daemon showed the pane, or null before. Null for a pane in its own process. */
   openedAt: (() => number | null) | null;
 }
@@ -42,6 +44,8 @@ export interface DaemonClientOptions {
   /** The daemon socket. */
   path?: string;
   start?: StartDaemon;
+  /** Gets each new snapshot of the pane. */
+  onSnapshot?: (snapshot: PaneSnapshot) => void;
 }
 
 /**
@@ -52,7 +56,7 @@ export interface DaemonClientOptions {
 export async function openInDaemon(
   pane: Omit<OpenPane, "type" | "protocol">,
   stdin: { sent(): boolean; resend(): void } = { sent: () => false, resend: () => {} },
-  { path = daemonSocket(), start = startDaemon }: DaemonClientOptions = {},
+  { path = daemonSocket(), start = startDaemon, onSnapshot }: DaemonClientOptions = {},
 ): Promise<number | RunningPane> {
   const first = await connectOrStart(path, start);
   if (!first)
@@ -66,6 +70,7 @@ export async function openInDaemon(
   let snapshot: PaneSnapshot | null = null;
   let finished = false;
   let stopping = false;
+  let byUser = false;
   // The daemon of this connection showed the pane. Then a move comes from a different CLI.
   let opened = false;
   let openedAt: number | null = null;
@@ -82,10 +87,14 @@ export async function openInDaemon(
       opened = false;
       openedAt = null;
       onMessages(socket, (message) => {
-        if (message.type === "closed") finish(message.code);
-        else if (message.type === "error") finish(fail(`mdb: ${message.message}`));
-        else if (message.type === "snapshot") snapshot = message.snapshot;
-        else if (message.type === "opened") {
+        if (message.type === "closed") {
+          byUser = message.quit === true;
+          finish(message.code);
+        } else if (message.type === "error") finish(fail(`mdb: ${message.message}`));
+        else if (message.type === "snapshot") {
+          snapshot = message.snapshot;
+          onSnapshot?.(snapshot);
+        } else if (message.type === "opened") {
           opened = true;
           openedAt = Date.now();
         } else if (message.type === "move") moved = true;
@@ -132,6 +141,7 @@ export async function openInDaemon(
   send(first, { type: "open-pane", protocol: DAEMON_PROTOCOL, ...pane });
   return {
     stopped: () => finished,
+    byUser: () => byUser,
     openedAt: () => openedAt,
     exited,
     stop: () => {

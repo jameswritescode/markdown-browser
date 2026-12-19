@@ -25,8 +25,11 @@ export interface OpenPane {
 
 export type DaemonMessage =
   | OpenPane
-  /** The pane stopped, for example after ctrl+q. The pane CLI exits with the code. */
-  | { type: "closed"; code: number }
+  /**
+   * The pane stopped. The pane CLI exits with the code. `quit` is true when the user ended mdb,
+   * for example with ctrl+q, and not when the terminal went away.
+   */
+  | { type: "closed"; code: number; quit?: boolean }
   /** The daemon shows the pane. */
   | { type: "opened" }
   /**

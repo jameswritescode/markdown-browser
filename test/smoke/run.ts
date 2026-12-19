@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 export interface SmokeOptions {
-  /** The mdb command: `bin/mdb.js` of the repository, or of an installed mdb. */
+  /** The mdb command: `bin/mdb` of the repository, or of an installed mdb. */
   bin: string;
   args: string[];
   /** False starts mdb with its own Electron (`MDB_DAEMON=0`). */

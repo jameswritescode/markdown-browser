@@ -11,7 +11,7 @@ test.each([
   { mode: "standalone", daemon: false },
 ])("mdb starts, draws, and logs no errors ($mode)", async ({ mode, daemon }) => {
   const result = await runSmoke({
-    bin: join(root, "bin", "mdb.js"),
+    bin: join(root, "bin", "mdb"),
     args,
     daemon,
     outDir: join(root, "build", "smoke", mode),

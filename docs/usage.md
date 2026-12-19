@@ -307,6 +307,29 @@ mdb uses one background process for all the mdb panes that you open. This proces
 
 To use a separate process for each pane, as in mdb 0.2, set `MDB_DAEMON=0`. A new pane that mdb opens gets this setting too.
 
+## When the terminal starts again
+
+Some terminals can start a program again after the terminal starts again, for example after an update. These terminals use the Program Resume Protocol (OSC 7577). Rex is one of them.
+
+In such a terminal, mdb comes back in its pane with the same tabs, the same history, and the same scroll positions. A document from stdin comes back too.
+
+- mdb tells the terminal the command that starts mdb again: `mdb --resume <id>`. The terminal runs this command. You do not type it.
+- mdb saves the tabs of each pane in `~/.local/state/mdb/resume`, or in `$XDG_STATE_HOME/mdb/resume`. Only your user can read this folder. A file in it has the text of the stdin documents of the pane.
+- When you quit mdb, mdb tells the terminal to forget the command, and removes the saved tabs.
+- When you close the pane, the terminal forgets the command. mdb removes the saved tabs after 30 days.
+- The terminal can have rules for the commands that it runs. See [Rex](#rex).
+- With `MDB_DAEMON=0`, mdb does not come back.
+
+### Rex
+
+Rex runs the command only when one of its trust rules names the command. Rex has no rule for mdb. Without a rule, the pane comes back with a shell, and not with mdb. Add this rule to the `init.lua` of Rex:
+
+```lua
+rex.set('resume.trust.mdb', { command = { 'mdb', '--resume', rex.match.uuid } })
+```
+
+Then run `rex config reload`. To see if Rex trusts the command of a pane, run `rex block call -b <block> program_resume_records` while mdb shows in that pane. The record must have `"trusted": true`.
+
 ## Command reference
 
 | Command         | Result                                                               |

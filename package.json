@@ -8,7 +8,7 @@
     "url": "git+https://github.com/jameswritescode/markdown-browser.git"
   },
   "bin": {
-    "mdb": "bin/mdb.js"
+    "mdb": "bin/mdb"
   },
   "files": [
     "bin",

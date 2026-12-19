@@ -107,7 +107,8 @@ export async function runDaemon(path: string): Promise<void> {
             });
           }, SNAPSHOT_MS);
         },
-        exit: (code) => end(moving ? { type: "move" } : { type: "closed", code }),
+        exit: (code, quit) =>
+          end(moving ? { type: "move" } : { type: "closed", code, ...(quit && { quit }) }),
       });
       // The pane CLI stopped, for example because the user closed the pane.
       socket.on("close", () => !closed && pane.stop());
