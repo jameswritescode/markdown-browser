@@ -46,11 +46,13 @@ test("tabs open, switch, keep their own state, show file changes, and close", as
       { labels: ["Markdown showcase", "mdb usage guide"], active: 0, title: "Markdown showcase" },
       48,
     ]);
+  // A key gets to the page after the call returns, so wait for what it does.
   await page.key("l", ["control"]);
-  expect(await page.eval(`T.active()`)).toEqual(1);
+  await expect.poll(() => page.eval(`T.active()`)).toEqual(1);
   await page.key("h", ["control"]);
+  await expect.poll(() => page.eval(`T.active()`)).toEqual(0);
   await page.key("h", ["control"]);
-  expect(await page.eval(`T.active()`)).toEqual(1);
+  await expect.poll(() => page.eval(`T.active()`)).toEqual(1);
   await page.key("/");
   await page.type("mdb");
   await page.key("Enter");
@@ -84,12 +86,15 @@ test("tabs open, switch, keep their own state, show file changes, and close", as
   await page.shot("finder-tab");
   await page.type("ab");
   await page.key("h", ["control"]);
-  expect(
-    await page.eval(
-      `[T.active(), document.querySelectorAll('.tab-pane')[2].querySelector('.query').value]`,
-    ),
-  ).toEqual([1, "ab"]);
+  await expect
+    .poll(() =>
+      page.eval(
+        `[T.active(), document.querySelectorAll('.tab-pane')[2].querySelector('.query').value]`,
+      ),
+    )
+    .toEqual([1, "ab"]);
   await page.key("l", ["control"]);
+  await expect.poll(() => page.eval(`T.active()`)).toEqual(2);
   expect(await page.eval(`T.open('test/fixtures/pages/usage.md')`)).toEqual("switched");
   await expect
     .poll(() => page.eval(`T.state()`))
@@ -218,31 +223,35 @@ test("tabs open, switch, keep their own state, show file changes, and close", as
     .toEqual([11, true, true, 106]);
   await page.shot("long-labels");
   await page.key("w", ["control"]);
-  expect(await page.eval(`[T.state(), document.querySelectorAll('.tab-pane').length]`)).toEqual([
-    {
-      labels: [
-        "Markdown showcase",
-        "mdb usage guide",
-        "Files · pages",
-        "Fixture Docs",
-        "Live",
-        "One",
-        "Two",
-        "Three",
-        "Four",
-        "Five",
-      ],
-      active: 9,
-      title: "Five",
-    },
-    10,
-  ]);
+  await expect
+    .poll(() => page.eval(`[T.state(), document.querySelectorAll('.tab-pane').length]`))
+    .toEqual([
+      {
+        labels: [
+          "Markdown showcase",
+          "mdb usage guide",
+          "Files · pages",
+          "Fixture Docs",
+          "Live",
+          "One",
+          "Two",
+          "Three",
+          "Four",
+          "Five",
+        ],
+        active: 9,
+        title: "Five",
+      },
+      10,
+    ]);
   for (let i = 0; i < 9; i++) await page.key("w", ["control"]);
-  expect(
-    await page.eval(
-      `[document.querySelector('.tabbar').hidden, document.querySelectorAll('.tab-pane').length]`,
-    ),
-  ).toEqual([true, 1]);
+  await expect
+    .poll(() =>
+      page.eval(
+        `[document.querySelector('.tabbar').hidden, document.querySelectorAll('.tab-pane').length]`,
+      ),
+    )
+    .toEqual([true, 1]);
   await page.key("w", ["control"]);
   await expect.poll(() => page.log).toContain("quit");
 });
