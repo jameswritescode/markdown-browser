@@ -112,6 +112,30 @@ export function panesToUse(instances: InstanceInfo[], waiting: WaitingInfo[]): I
   return [...running, ...later].sort((a, b) => b.startedAt - a.startedAt);
 }
 
+/** A pane as the terminal lists it. `tty` is null when the terminal does not know the device. */
+export interface ListedPane {
+  tab: string;
+  tty: string | null;
+}
+
+/**
+ * The panes without those that left `tab`. A record keeps the tab in which its pane started, but
+ * the user can move the pane to a different tab, or to a different session of the terminal. Then
+ * a document that mdb sends there does not show in the tab of the caller. `listed` has the panes
+ * that the terminal shows now, or null when the terminal cannot list them. A pane stays when mdb
+ * cannot tell where it is.
+ */
+export function panesInTab(
+  panes: InstanceInfo[],
+  tab: string,
+  listed: ListedPane[] | null,
+): InstanceInfo[] {
+  const shown = listed?.filter((pane) => pane.tab === tab) ?? [];
+  if (shown.length === 0 || shown.some((pane) => pane.tty === null)) return panes;
+  const devices = new Set(shown.map((pane) => pane.tty));
+  return panes.filter((pane) => pane.tab !== tab || !pane.tty || devices.has(pane.tty));
+}
+
 /** The line the CLI prints after a reused mdb pane answers. */
 export function reuseLine(result: unknown, shown: string): string {
   if (result === "queued")
