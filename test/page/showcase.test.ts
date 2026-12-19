@@ -44,7 +44,7 @@ test("the showcase document draws its diagrams, images, alerts, and code", async
   );
   expect(
     await page.eval(`document.querySelectorAll('pre code.hljs, pre code [class^=hljs-]').length`),
-  ).toEqual(63);
+  ).toEqual(65);
   for (let shot = 1; shot <= 14; shot++) {
     if (shot > 1) await page.scroll(850);
     await page.shot(String(shot).padStart(2, "0"));
