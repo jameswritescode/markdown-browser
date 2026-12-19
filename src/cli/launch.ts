@@ -70,10 +70,16 @@ export function pixelEnv(render: Render): Record<string, string> {
   return env;
 }
 
+const hasFlag = (argv: string[], long: string, short: string): boolean =>
+  argv.some((arg, i) => (arg === long || arg === short) && !VALUE_FLAGS.has(argv[i - 1] ?? ""));
+
 export function wantsHelp(argv: string[]): boolean {
-  return argv.some(
-    (arg, i) => (arg === "--help" || arg === "-h") && !VALUE_FLAGS.has(argv[i - 1] ?? ""),
-  );
+  return hasFlag(argv, "--help", "-h");
+}
+
+/** `mdb version` is the command only when it is alone: `mdb ./version` opens a folder. */
+export function wantsVersion(argv: string[]): boolean {
+  return (argv.length === 1 && argv[0] === "version") || hasFlag(argv, "--version", "-v");
 }
 
 export function wantsSkill(argv: string[]): boolean {
