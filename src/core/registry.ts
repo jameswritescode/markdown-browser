@@ -21,6 +21,11 @@ export interface InstanceInfo {
   pid: number;
   socket: string;
   tab: string | null;
+  /**
+   * The terminal device of the pane. With it, the CLI asks the terminal if the pane is still in
+   * `tab`. An older mdb does not write it.
+   */
+  tty?: string;
   /** The wait token this mdb was started with, so the CLI that started it can find it. */
   token: string | null;
   protocol?: number;
@@ -52,7 +57,8 @@ export function registerInstance(
     tab,
     token,
     id = String(process.pid),
-  }: { tab: string | null; token: string | null; id?: string },
+    tty,
+  }: { tab: string | null; token: string | null; id?: string; tty?: string },
   env: NodeJS.ProcessEnv = process.env,
 ): InstanceInfo & { withdraw(): void } {
   const dir = instancesDir(env);
@@ -62,6 +68,7 @@ export function registerInstance(
     pid: process.pid,
     socket: instanceSocket(env, id),
     tab,
+    ...(tty && { tty }),
     token,
     protocol: PROTOCOL,
     startedAt: Date.now(),

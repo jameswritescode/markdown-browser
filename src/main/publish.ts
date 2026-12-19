@@ -26,7 +26,12 @@ export function publishPane(pane: Pane, start: StartOptions, id = String(process
     (listening) => {
       server = listening;
       if (withdrawn) return void listening.close();
-      withdraw = registerInstance({ tab: start.tab, token: start.waitToken, id }).withdraw;
+      withdraw = registerInstance({
+        tab: start.tab,
+        token: start.waitToken,
+        id,
+        tty: pane.root.tty,
+      }).withdraw;
     },
     (error: unknown) => process.stderr.write(`mdb: control socket: ${String(error)}\n`),
   );

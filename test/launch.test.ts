@@ -4,6 +4,7 @@ import {
   pixelEnv,
   isGone,
   headingWarning,
+  panesInTab,
   panesToUse,
   reuseLine,
   splitCommand,
@@ -248,4 +249,45 @@ test("a pane whose queue still has documents takes the next ones, not the regist
     "/s/7.queue.sock",
     "/s/1.sock",
   ]);
+});
+
+const onDevice = (pid: number, tab: string | null, tty: string): InstanceInfo => ({
+  ...instance(pid, tab),
+  tty,
+});
+
+test("a pane that the terminal still shows in the tab stays", () => {
+  const panes = [onDevice(1, "t", "/dev/ttys001")];
+  const listed = [
+    { tab: "t", tty: "/dev/ttys000" },
+    { tab: "t", tty: "/dev/ttys001" },
+  ];
+  expect(panesInTab(panes, "t", listed)).toEqual(panes);
+});
+
+test("a pane that moved to a different tab is not in the tab any more", () => {
+  const listed = [
+    { tab: "t", tty: "/dev/ttys000" },
+    { tab: "u", tty: "/dev/ttys001" },
+  ];
+  expect(panesInTab([onDevice(1, "t", "/dev/ttys001")], "t", listed)).toEqual([]);
+});
+
+test("a pane that the terminal does not list is not in the tab any more", () => {
+  // Rex lists only the session of the caller: the pane moved to a different session, or is gone.
+  const listed = [{ tab: "t", tty: "/dev/ttys000" }];
+  const other = onDevice(2, "u", "/dev/ttys002");
+  expect(panesInTab([onDevice(1, "t", "/dev/ttys001"), other], "t", listed)).toEqual([other]);
+});
+
+test("a pane stays when mdb cannot tell where it is", () => {
+  const panes = [onDevice(1, "t", "/dev/ttys001")];
+  expect(panesInTab(panes, "t", null)).toEqual(panes);
+  // The terminal does not know the device of each pane in the tab.
+  expect(panesInTab(panes, "t", [{ tab: "t", tty: null }])).toEqual(panes);
+  // The terminal lists no pane of the tab, not even the pane of the caller.
+  expect(panesInTab(panes, "t", [{ tab: "u", tty: "/dev/ttys009" }])).toEqual(panes);
+  // A record from an mdb that did not write its device.
+  const old = [instance(1, "t")];
+  expect(panesInTab(old, "t", [{ tab: "t", tty: "/dev/ttys000" }])).toEqual(old);
 });

@@ -70,6 +70,12 @@ test("a registered instance is listed until it is withdrawn", () => {
   expect(listInstances(env)).toEqual([]);
 });
 
+test("a record has the terminal device of its pane when the pane gives one", () => {
+  const record = registerInstance({ tab: "w:1", token: null, tty: "/dev/ttys004" }, env);
+  expect(listInstances(env).map((found) => found.tty)).toEqual(["/dev/ttys004"]);
+  record.withdraw();
+});
+
 test("records of dead processes and unreadable records are removed", () => {
   registerInstance({ tab: null, token: null }, env);
   const dir = instancesDir(env);

@@ -31,6 +31,7 @@ import {
   chooseAction,
   headingWarning,
   isGone,
+  panesInTab,
   panesToUse,
   pixelEnv,
   reuseLine,
@@ -101,12 +102,18 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (!from) return fail(`mdb: could not find which ${terminal.name} pane you are in`);
 
-  let action = chooseAction(launch, { tty, tab: from.tab, instances: panes() });
+  const choose = async () =>
+    chooseAction(launch, {
+      tty,
+      tab: from.tab,
+      instances: launch.fresh ? [] : await panes(terminal, from.tab),
+    });
+  let action = await choose();
   if (action.kind === "reuse") {
     let done = await reuse(action.instance, launch, content);
     // A waiting pane can start, and close its queue, between the list and the send.
     if (done === null) {
-      action = chooseAction(launch, { tty, tab: from.tab, instances: panes() });
+      action = await choose();
       if (action.kind === "reuse") done = await reuse(action.instance, launch, content);
     }
     if (done !== null) return done;
@@ -301,7 +308,10 @@ async function openSplit(
   );
 }
 
-/** The panes that can take a document, newest first. */
-function panes(): InstanceInfo[] {
-  return panesToUse(listInstances(), listWaiting());
+/** The panes that can take a document, newest first, without the panes that left `tab`. */
+async function panes(terminal: Terminal, tab: string): Promise<InstanceInfo[]> {
+  const found = panesToUse(listInstances(), listWaiting());
+  // Ask the terminal only when a pane of this tab can tell where it is.
+  if (!terminal.listPanes || !found.some((pane) => pane.tab === tab && pane.tty)) return found;
+  return panesInTab(found, tab, await terminal.listPanes().catch(() => null));
 }
