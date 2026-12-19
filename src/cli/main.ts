@@ -36,6 +36,7 @@ import {
   splitCommand,
   wantsHelp,
   wantsSkill,
+  wantsVersion,
 } from "./launch.ts";
 import { BIN, PACKAGE_ROOT } from "./paths.ts";
 import { fail, say } from "./report.ts";
@@ -43,6 +44,7 @@ import { skillCommand } from "./skill.ts";
 import { startStandalone } from "./standalone.ts";
 import { keyDevice, readStdin, stdinHasInput, ttyName } from "./stdin.ts";
 import { USAGE } from "./usage.ts";
+import { versionLine } from "./version.ts";
 
 // A plain pipe that sends nothing in this time is not markdown for mdb, so mdb shows the file list.
 const PIPE_WAIT_MS = 5_000;
@@ -50,6 +52,10 @@ const PIPE_WAIT_MS = 5_000;
 export async function main(argv: string[]): Promise<number> {
   if (wantsHelp(argv)) {
     process.stdout.write(USAGE);
+    return 0;
+  }
+  if (wantsVersion(argv)) {
+    say(versionLine(PACKAGE_ROOT));
     return 0;
   }
   if (wantsSkill(argv)) return skillCommand(argv.slice(1));

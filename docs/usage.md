@@ -318,10 +318,11 @@ To use a separate process for each pane, as in mdb 0.2, set `MDB_DAEMON=0`. A ne
 | `… \| mdb`      | Shows the markdown on stdin, if it comes in 5 seconds.               |
 | `mdb --solid`   | Uses the terminal background color. The default page is transparent. |
 | `mdb --help`    | Shows the usage text.                                                |
+| `mdb version`   | Shows the version of mdb. `mdb --version` and `mdb -v` do the same.  |
 
 You can also set `MDB_BACKGROUND=solid` to use the terminal background color.
 
-You can also set `MDB_BACKGROUND=solid` to use the terminal background color.
+To open a folder with the name `version`, give it as a path: `mdb ./version`.
 
 ### Options
 

@@ -1,5 +1,6 @@
 export const USAGE = `usage: mdb [file.md | folder | -] [options]
        mdb skill install
+       mdb version
 
   mdb              browse the markdown files in this folder
   mdb <folder>     browse the markdown files in <folder>
@@ -31,4 +32,5 @@ One background process (the mdb daemon) shows all mdb panes. MDB_DAEMON=0 gives 
 pane its own process.
 
 mdb skill install    install the mdb skill for Claude Code and Codex
+mdb version          show the version of mdb; --version and -v do the same
 `;

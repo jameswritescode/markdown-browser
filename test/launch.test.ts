@@ -9,6 +9,7 @@ import {
   splitCommand,
   wantsHelp,
   wantsSkill,
+  wantsVersion,
 } from "../src/cli/launch.ts";
 import type { InstanceInfo } from "../src/core/registry.ts";
 import type { Launch } from "../src/shared/types.ts";
@@ -146,6 +147,16 @@ test("skill install is a command, but a folder named skill still opens", () => {
   expect(wantsSkill(["skill", "install"])).toBe(true);
   expect(wantsSkill(["skill"])).toBe(false);
   expect(wantsSkill(["docs", "install"])).toBe(false);
+});
+
+test("version is a command and a flag, but not a flag value or a path", () => {
+  expect(wantsVersion(["version"])).toBe(true);
+  expect(wantsVersion(["--version"])).toBe(true);
+  expect(wantsVersion(["a.md", "-v"])).toBe(true);
+  expect(wantsVersion(["./version"])).toBe(false);
+  expect(wantsVersion(["version", "--split", "right"])).toBe(false);
+  expect(wantsVersion(["a.md", "--heading", "--version"])).toBe(false);
+  expect(wantsVersion(["-", "--title", "-v"])).toBe(false);
 });
 
 test("only a missing or refusing socket counts as a gone mdb", () => {

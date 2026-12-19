@@ -135,4 +135,5 @@ flowchart LR
   `~/.local/state/mdb/daemon.log`. Do not stop this process yourself: it shows the panes of
   other sessions too.
 
-Run `mdb --help` for the full list of options.
+Run `mdb --help` for the full list of options. Run `mdb version` to see which version of
+mdb is installed.
