@@ -1,6 +1,6 @@
 {
   "name": "@jamesnewton/mdb",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "A markdown browser for the terminal, drawn with real pixels.",
   "license": "MIT",
   "repository": {
