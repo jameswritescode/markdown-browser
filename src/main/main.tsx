@@ -4,7 +4,7 @@ import { openPane } from "./pane.tsx";
 import { publishPane } from "./publish.ts";
 
 const options = JSON.parse(process.argv[2] ?? "null") as StartOptions | { daemon: string } | null;
-if (!options) throw new Error("mdb: start options missing; run mdb through bin/mdb.js");
+if (!options) throw new Error("mdb: start options missing; run mdb through bin/mdb");
 
 if ("daemon" in options) void runDaemon(options.daemon);
 else {

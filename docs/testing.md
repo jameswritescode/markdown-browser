@@ -8,7 +8,7 @@ This document tells you how to test a change to mdb. It is for people and for co
 | Page tests  | `pnpm test:page`          | The real page and the real IPC, in an offscreen Electron window.             |
 | Smoke tests | `pnpm test:smoke`         | The real app in a pseudo-terminal: it starts, draws, and writes no errors.   |
 | Linux smoke | `pnpm smoke:linux [file]` | The smoke test on Linux, in a container, with mdb installed from a package.  |
-| Live checks | `node bin/mdb.js …`       | The parts that need a real terminal: panes, terminal keys, and the drawing.  |
+| Live checks | `node bin/mdb …`          | The parts that need a real terminal: panes, terminal keys, and the drawing.  |
 
 Before you commit, run all of these commands. They must pass:
 
@@ -172,17 +172,17 @@ Use `--panes <n>` and `--rounds <n>` to change the numbers, for example `node --
 Some parts work only in a real terminal: panes, the control socket, the terminal keys, and the right-click menu. Do these checks by hand in cmux, Ghostty, Rex, or herdr. Use the code in your copy, not the installed `mdb`:
 
 ```sh
-node bin/mdb.js docs/showcase.md --split right --new
-node bin/mdb.js docs/usage.md                # opened … in a tab in the mdb pane
-node bin/mdb.js docs/showcase.md --heading tables   # switched to …
-node bin/mdb.js README.md --replace          # showing … in the mdb pane
-node bin/mdb.js docs                         # opened the file list of docs in a tab …
-printf '# One\n' | node bin/mdb.js --title Check   # opened Check in a tab …
-printf '# Two\n' | node bin/mdb.js --title Check   # updated Check in the mdb pane
-node bin/mdb.js - </dev/null                 # mdb: stdin is empty
+node bin/mdb docs/showcase.md --split right --new
+node bin/mdb docs/usage.md                # opened … in a tab in the mdb pane
+node bin/mdb docs/showcase.md --heading tables   # switched to …
+node bin/mdb README.md --replace          # showing … in the mdb pane
+node bin/mdb docs                         # opened the file list of docs in a tab …
+printf '# One\n' | node bin/mdb --title Check   # opened Check in a tab …
+printf '# Two\n' | node bin/mdb --title Check   # updated Check in the mdb pane
+node bin/mdb - </dev/null                 # mdb: stdin is empty
 ```
 
-To check a pipe into mdb in the current pane, run `printf '# Hi\n' | node bin/mdb.js` in a shell pane, and make sure that the keys work. `cmux send-key` does not reach mdb. To quit mdb from a script, send the raw byte: `cmux send --surface <surface> $'\x03'`.
+To check a pipe into mdb in the current pane, run `printf '# Hi\n' | node bin/mdb` in a shell pane, and make sure that the keys work. `cmux send-key` does not reach mdb. To quit mdb from a script, send the raw byte: `cmux send --surface <surface> $'\x03'`.
 
 To check the daemon, open two or more panes. Then make sure that one Electron shows all the panes (`pgrep -fl daemon.sock`), that `ctrl+q` closes only its own pane, that the daemon quits about 15 seconds after the last pane closes, that the panes come back with their tabs after `kill -9` of the daemon, and that an upgrade moves the panes. To check an upgrade, run `pnpm build` (or `touch dist/main/main.js`), and then open one more pane. Do not stop the daemon with `kill` if it shows panes that you did not open: use a separate state folder (`XDG_STATE_HOME`) for such tests. The daemon writes to `~/.local/state/mdb/daemon.log`.
 
@@ -211,6 +211,18 @@ herdr pane close <pane_id>
 
 Do not close panes that you did not open.
 
+### Check that the terminal can start mdb again
+
+In Rex, you can see the command that mdb reported, and if Rex trusts it. You do not start Rex again for this check. Rex needs the trust rule for mdb: see [Rex](usage.md#rex).
+
+```sh
+block=$(rex run --split=right --focus=false -- node "$PWD/bin/mdb" docs/showcase.md | tail -1)
+rex block call -b "$block" program_resume_records   # look for "trusted": true
+rex block close "$block"
+```
+
+Start your copy with the absolute path of `bin/mdb`, as in the example. With `node bin/mdb`, Rex gives the reason `program_differs`, and does not trust the command. An mdb that takes its state from a different `XDG_STATE_HOME` does not find its saved tabs when the terminal starts it again, because the terminal does not give that variable to the command.
+
 ### Find the mdb that you opened
 
 Other mdb processes can run on the computer, for example in a different Rex session or a different cmux workspace. Each mdb writes a record in `~/.local/state/mdb/instances/` (or in `$XDG_STATE_HOME/mdb/instances/`). The record gives the `pid` of mdb and its `tab`. The `pid` is the process of the Electron. All the panes of the daemon have the `pid` of the daemon. The name of the record is the process id of the `mdb` command in the pane. The newest record is not always your mdb. Thus, do not use the newest record. Do these steps:
@@ -222,7 +234,7 @@ Other mdb processes can run on the computer, for example in a different Rex sess
 ```sh
 dir="${XDG_STATE_HOME:-$HOME/.local/state}/mdb/instances"
 ls "$dir"/*.json                       # before
-node bin/mdb.js docs/showcase.md --split right --new
+node bin/mdb docs/showcase.md --split right --new
 ls "$dir"/*.json                       # after: find the new file
 cat "$dir"/<new record>.json           # make sure that "tab" is your tab
 ```

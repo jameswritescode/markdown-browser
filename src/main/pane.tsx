@@ -52,8 +52,9 @@ export interface PaneOptions {
   ready?(pane: Pane): void;
   /**
    * The pane stopped. Without this, a stopped pane quits the app, as pixel does for its only root.
+   * `quit` is true when the user ended mdb, and not when the terminal went away.
    */
-  exit?(code: number): void;
+  exit?(code: number, quit: boolean): void;
 }
 
 /** One mdb page in one terminal pane: a pixel root, its page, and the IPC state of the page. */
@@ -69,6 +70,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
   let closeMenu: (() => void) | null = null;
   let detachIpc: (() => void) | null = null;
   let zoom = 1;
+  let quit = false;
   // On a server, Electron sees one display that is not real, with a scale of 1. The display of the
   // user is on a different computer, and only the size of the terminal cells tells its scale.
   const seesDisplay = hasDisplay(process.env, process.platform);
@@ -83,6 +85,11 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
     const fixed = Number(config.env?.PIXEL_DISPLAY_SCALE) > 0;
     zoom = fixed ? 1 : displayZoom(root.displayScale, scale);
     view?.webContents.setZoomFactor(zoom);
+  }
+
+  function quitByUser(): void {
+    quit = true;
+    pane.stop();
   }
 
   async function copySelection(): Promise<void> {
@@ -108,7 +115,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
         if (event.key === "escape") return true;
       }
       const action = paneAction(event);
-      if (action === "quit") pane.stop();
+      if (action === "quit") quitByUser();
       if (action === "copy") void copySelection();
       if (action === "reset-zoom") resetZoom();
       return action !== null;
@@ -116,7 +123,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
     ...(config.exit && {
       onExit: (code: number) => {
         detachIpc?.();
-        config.exit?.(code);
+        config.exit?.(code, quit);
       },
     }),
   });
@@ -145,7 +152,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
     detachIpc = attachIpc(options, contents, {
       copy: (text) => root.setClipboard(text),
       openExternal: (url) => openUrl(url, config.env),
-      quit: () => pane.stop(),
+      quit: quitByUser,
       ready: () => config.ready?.(pane),
     });
   });

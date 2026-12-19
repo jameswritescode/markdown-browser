@@ -16,6 +16,7 @@ const VALUE_FLAGS = new Set([
   "--fps",
   "--frames",
   "--present",
+  "--resume",
 ]);
 
 export function parseArgs(
@@ -57,7 +58,7 @@ export function parseArgs(
     if (!Number.isFinite(size) || size < 0.2 || size > 0.95)
       return { error: "mdb: --size takes a number between 0.2 and 0.95" };
   }
-  for (const flag of ["--heading", "--tab", "--title", "--wait-token"]) {
+  for (const flag of ["--heading", "--tab", "--title", "--wait-token", "--resume"]) {
     if (values.has(flag) && !values.get(flag)) return { error: `mdb: ${flag} takes a value` };
   }
   const render = renderOptions(values, env);
@@ -66,6 +67,7 @@ export function parseArgs(
   const tab = values.get("--tab") ?? null;
   const title = values.get("--title") ?? null;
   const waitToken = values.get("--wait-token") ?? null;
+  const resume = values.get("--resume") ?? null;
   const launch = (root: string, openPath: string | null): Launch => ({
     start: { root, openPath, background, heading, tab, waitToken },
     split,
@@ -76,6 +78,7 @@ export function parseArgs(
     title,
     pathGiven: paths.length > 0,
     render,
+    resume,
   });
 
   if (title !== null && paths.length > 0) return { error: "mdb: --title needs markdown on stdin" };

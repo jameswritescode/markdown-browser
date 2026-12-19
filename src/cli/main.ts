@@ -13,6 +13,7 @@ import { type StdinContent, sendControl } from "../core/control.ts";
 import { buildStamp } from "../core/daemon.ts";
 import { queueDocuments } from "../core/queue.ts";
 import { type InstanceInfo, instancesDir, listInstances } from "../core/registry.ts";
+import { loadResume, type ResumeState, resumedLaunch, takeResumeToken } from "../core/resume.ts";
 import { stdinKey } from "../core/stdin.ts";
 import { listWaiting, markWaiting } from "../core/waiting.ts";
 import type { Direction, Launch } from "../shared/types.ts";
@@ -40,6 +41,7 @@ import {
 } from "./launch.ts";
 import { BIN, PACKAGE_ROOT } from "./paths.ts";
 import { fail, say } from "./report.ts";
+import { startResume } from "./resume.ts";
 import { skillCommand } from "./skill.ts";
 import { startStandalone } from "./standalone.ts";
 import { keyDevice, readStdin, stdinHasInput, ttyName } from "./stdin.ts";
@@ -60,8 +62,12 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (wantsSkill(argv)) return skillCommand(argv.slice(1));
 
-  const launch = parseArgs(argv, process.cwd(), process.env);
-  if ("error" in launch) return fail(launch.error);
+  const resumeToken = takeResumeToken(process.env);
+  const parsed = parseArgs(argv, process.cwd(), process.env);
+  if ("error" in parsed) return fail(parsed.error);
+  // The terminal started this mdb again: it starts from the state of the mdb that was there.
+  const resumed = parsed.resume !== null ? loadResume(parsed.resume) : null;
+  const launch = resumed ? resumedLaunch(parsed, resumed) : parsed;
 
   let content: StdinContent | null = null;
   const piped = !launch.pathGiven && stdinHasInput();
@@ -82,7 +88,7 @@ export async function main(argv: string[]): Promise<number> {
   const host = findHost(process.env);
   const tty = Boolean(process.stdout.isTTY);
   if (chooseAction(launch, { tty, tab: null, instances: [] }).kind === "here")
-    return runHere(launch, content, host);
+    return runHere(launch, content, host, { token: resumeToken, state: resumed });
 
   const { terminal } = host;
   if (!terminal || !canSplit(terminal)) return fail(`mdb: ${cannotOpenPanes(terminal)}`);
@@ -110,7 +116,12 @@ export async function main(argv: string[]): Promise<number> {
   return openSplit(terminal, from, direction, launch, callerPath, content);
 }
 
-async function runHere(launch: Launch, content: StdinContent | null, host: Host): Promise<number> {
+async function runHere(
+  launch: Launch,
+  content: StdinContent | null,
+  host: Host,
+  resumed: { token: string | null; state: ResumeState | null },
+): Promise<number> {
   // pixel reads keys from stdin. When stdin was a pipe, it gets the terminal instead. It
   // must be the terminal's own device: pixel finds its pane by the name, and /dev/tty
   // names no pane.
@@ -128,6 +139,12 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
     }
     env.PIXEL_TTY = device;
   }
+  // The CLI has the snapshots of a pane only when the daemon shows the pane.
+  const inDaemon = process.env.MDB_DAEMON !== "0";
+  // The terminal can start again while mdb waits for its pane, so mdb reports now. pixel does not
+  // draw yet.
+  const resume = inDaemon ? startResume(launch, resumed.token, resumed.state) : null;
+  const restored = inDaemon && !content ? resumed.state?.snapshot : undefined;
   // Until the pane starts, a later mdb command in this tab gives its documents to this CLI.
   const paneId = String(process.pid);
   const queue = await queueDocuments(join(instancesDir(), `${paneId}.queue.sock`));
@@ -152,13 +169,13 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
   const tab = launch.start.tab ?? (await host.tab());
   const start = content
     ? { ...launch.start, tab, openPath: null, waitToken: token, paneId }
-    : { ...launch.start, tab, paneId };
+    : { ...launch.start, tab, paneId, ...(restored && { snapshot: restored }) };
 
   let delivered = false;
   // The pane, for a stdin document that the CLI sends again after a daemon restart.
   let running: RunningPane | null = null;
   let pane: number | RunningPane;
-  if (process.env.MDB_DAEMON !== "0") {
+  if (inDaemon) {
     const tty = device ?? ttyName(0);
     if (!tty) {
       stopWaiting();
@@ -183,6 +200,7 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
             void sendWhenStarted(token, launch, content, running.stopped, running.openedAt);
         },
       },
+      { ...(resume && { onSnapshot: resume.save }) },
     );
   } else pane = startStandalone(start, keys, env);
   if (typeof pane === "number") {
@@ -190,10 +208,14 @@ async function runHere(launch: Launch, content: StdinContent | null, host: Host)
     return pane;
   }
   running = pane;
+  const byUser = pane.byUser;
   const lost = deliverQueued(paneId, queue, stopWaiting, pane.stopped, pane.openedAt);
   // The command that sent a lost document was told that it opens later. Say why only after
   // pixel gives the terminal back.
   const exited = pane.exited.then(async (code) => {
+    // pixel gave the terminal back. Only the user ends the record: a pane that stopped for a
+    // different reason can be a pane that the terminal took away, and it must come back.
+    if (byUser()) resume?.clear();
     for (const { message, reason } of await lost) {
       const shown = message.content ? (message.content.title ?? "stdin") : message.path;
       process.stderr.write(`mdb: did not open ${shown}: ${reason}\n`);

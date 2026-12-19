@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { beforeAll, expect, test } from "vitest";
 import { FIX, FIXTURES } from "./helpers.ts";
 
-const BIN = join(import.meta.dirname, "..", "bin", "mdb.js");
+const BIN = join(import.meta.dirname, "..", "bin", "mdb");
 
 beforeAll(() => {
   spawnSync("node", [join(import.meta.dirname, "..", "scripts", "build.mjs")], { stdio: "ignore" });

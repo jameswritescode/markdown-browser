@@ -78,7 +78,7 @@ const logStopped = (children) => {
     );
   }
 };
-const mdb = `node '${join(root, "bin", "mdb.js")}'`;
+const mdb = `node '${join(root, "bin", "mdb")}'`;
 const docs = ["docs/usage.md", "docs/architecture.md", "docs/testing.md", "README.md"];
 const paneCommand = (i) =>
   i % 3 === 2

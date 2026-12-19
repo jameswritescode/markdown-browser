@@ -36,7 +36,7 @@ Read these documents before you change code:
 | `pnpm smoke [path]` | Runs one smoke test on a file or folder, and prints the result. |
 | `pnpm smoke:linux`  | Installs mdb on Linux in a container, and runs the smoke test.  |
 | `pnpm stress`       | Crashes and upgrades the mdb daemon of 6 panes, 6 times.        |
-| `node bin/mdb.js …` | Runs your copy of mdb. Run `pnpm build` first.                  |
+| `node bin/mdb …`    | Runs your copy of mdb. Run `pnpm build` first.                  |
 
 Before you commit, these must pass:
 
@@ -50,7 +50,7 @@ Run `pnpm smoke:linux` too when you change how mdb starts Electron, or the packa
 
 - **Write the test first.** For logic, write a unit test. For page behavior, write a page test in `test/page/`. Run it, and see it fail for the correct reason before you change the code. [docs/testing.md](docs/testing.md) tells you how.
 - **Look at the page.** After a page change, look at the screenshots in `build/page/`. An `expect` value does not show if the page looks wrong.
-- **Check terminal behavior live.** The page tests do not use the terminal. For panes, the control socket, terminal keys, and the right-click menu, test by hand with `node bin/mdb.js`. After `pnpm build`, the next `mdb` command moves the open panes to the new build. Close only the panes that you opened, and do not stop the mdb daemon: it shows the panes of other sessions too.
+- **Check terminal behavior live.** The page tests do not use the terminal. For panes, the control socket, terminal keys, and the right-click menu, test by hand with `node bin/mdb`. After `pnpm build`, the next `mdb` command moves the open panes to the new build. Close only the panes that you opened, and do not stop the mdb daemon: it shows the panes of other sessions too.
 - **Keep the layers apart.**
   - `src/core` has no Electron and no DOM imports. The CLI and the main process both use it.
   - `src/page` has no Node access. It uses only the `window.mdb` bridge (`MdbBridge` in `src/shared/types.ts`).

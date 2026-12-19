@@ -31,6 +31,7 @@ export function startStandalone(
     ),
     stopped: () => child.exitCode !== null,
     stop: () => child.kill("SIGTERM"),
+    byUser: () => false,
     openedAt: null,
   };
 }

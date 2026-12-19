@@ -209,3 +209,34 @@ test("a daemon that always drops the pane before it shows it stops after 10 trie
     "mdb: the mdb daemon stopped 10 times in 60s before it showed the pane\n",
   );
 }, 20_000);
+
+test("the CLI gets each snapshot of the pane", async () => {
+  const daemon = await fakeDaemon();
+  const seen: PaneSnapshot[] = [];
+  const running = (await openInDaemon(pane, undefined, {
+    path,
+    start: noStart,
+    onSnapshot: (next) => seen.push(next),
+  })) as RunningPane;
+  await expect.poll(() => daemon.opens.length).toBe(1);
+  send(daemon.opens[0]!.socket, { type: "snapshot", snapshot });
+  await expect.poll(() => seen).toEqual([snapshot]);
+  running.stop();
+  await running.exited;
+});
+
+test("the CLI knows when the user ended the pane", async () => {
+  const daemon = await fakeDaemon();
+  const ended = (await openInDaemon(pane, undefined, { path, start: noStart })) as RunningPane;
+  await expect.poll(() => daemon.opens.length).toBe(1);
+  expect(ended.byUser()).toBe(false);
+  send(daemon.opens[0]!.socket, { type: "closed", code: 0, quit: true });
+  expect(await ended.exited).toBe(0);
+  expect(ended.byUser()).toBe(true);
+
+  const lost = (await openInDaemon(pane, undefined, { path, start: noStart })) as RunningPane;
+  await expect.poll(() => daemon.opens.length).toBe(2);
+  send(daemon.opens[1]!.socket, { type: "closed", code: 0 });
+  expect(await lost.exited).toBe(0);
+  expect(lost.byUser()).toBe(false);
+});

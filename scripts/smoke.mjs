@@ -9,7 +9,7 @@ import { runSmoke } from "../test/smoke/run.ts";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(root, "build", "smoke", "manual");
 const result = await runSmoke({
-  bin: process.env.MDB_BIN ?? join(root, "bin", "mdb.js"),
+  bin: process.env.MDB_BIN ?? join(root, "bin", "mdb"),
   args: process.argv.slice(2).map((arg) => (arg.startsWith("-") ? arg : resolve(arg))),
   daemon: process.env.MDB_DAEMON !== "0",
   outDir,

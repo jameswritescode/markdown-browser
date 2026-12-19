@@ -14,5 +14,5 @@ cp "$root/scripts/linux/Dockerfile" "$root/scripts/smoke.mjs" "$root/test/smoke/
 file=${1:-$root/README.md}
 mkdir -p "$out/docs" && cp "$file" "$out/docs/"
 "$engine" run --rm -v "$out/docs:/home/reader/docs:ro" mdb-linux sh -c \
-  'MDB_BIN=$(npm root -g)/@jamesnewton/mdb/bin/mdb.js node --no-warnings scripts/smoke.mjs "docs/$1"' \
+  'MDB_BIN=$(npm root -g)/@jamesnewton/mdb/bin/mdb node --no-warnings scripts/smoke.mjs "docs/$1"' \
   smoke "$(basename "$file")"

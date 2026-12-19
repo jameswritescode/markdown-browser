@@ -58,6 +58,7 @@ const VALUE_FLAGS = new Set([
   "--fps",
   "--frames",
   "--present",
+  "--resume",
 ]);
 
 /** The variables that tell pixel how to draw. */
