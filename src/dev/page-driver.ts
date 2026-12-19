@@ -27,6 +27,11 @@ export interface PageConfig {
   twin?: string[];
   /** A snapshot in the start options, as the daemon gives after a crash. Paths are absolute. */
   snapshot?: PaneSnapshot;
+  /**
+   * The machine cannot open a web link, as a Linux server with no display. A string is the
+   * problem that the opener reports.
+   */
+  cannotOpenLinks?: boolean | string;
 }
 
 export interface PageEvents {
@@ -81,9 +86,17 @@ export async function openPage(config: PageConfig, events: PageEvents) {
   contents.on("console-message", (event) => events.console(event.level, event.message));
   contents.on("render-process-gone", (_event, details) => events.gone(details.reason));
   const clipboard: string[] = [];
+  const opened: string[] = [];
   const start = config.snapshot ? { ...parsed.start, snapshot: config.snapshot } : parsed.start;
   attachIpc(start, contents, {
     copy: (text) => clipboard.push(text),
+    openExternal: async (url) => {
+      const problem = config.cannotOpenLinks;
+      if (typeof problem === "string") return { opened: false, problem };
+      if (problem) return { opened: false };
+      opened.push(url);
+      return { opened: true };
+    },
     quit: () => events.quit(),
   });
   const pageUrl = pathToFileURL(join(__dirname, "..", "..", "dist", "page", "index.html")).href;
@@ -100,6 +113,7 @@ export async function openPage(config: PageConfig, events: PageEvents) {
 
   return {
     clipboard,
+    opened,
     async key(key: string, modifiers: Modifier[] = []) {
       const keyCode = KEY_NAMES[key] ?? key;
       contents.sendInputEvent({ type: "keyDown", keyCode, modifiers });

@@ -172,6 +172,8 @@ pixel zooms the page when the cell size of the terminal changes, as for a font z
 
 pixel takes the display scale from the display that has the mouse pointer when the pane starts. The pane can be on a different display, for example when the pointer is in a window on a second monitor. Then the page is too large or too small. `ctrl+0` (`paneAction` in `src/main/pane-keys.ts`) reads the scale of the display that has the pointer at that time. It sets the zoom to that scale divided by the start scale (`displayZoom`). The resize and the load keep this zoom. If `PIXEL_DISPLAY_SCALE` is set, the zoom is 1.
 
+On a Linux machine with no display (`hasDisplay` in `src/core/display.ts`), Electron sees one display that is not real. Its scale is 1, and the pointer is always at its corner. The display of the user is on a different computer. Thus pixel always starts with a scale of 1, and the page is too small on a display with a scale of 2. There, mdb finds the scale from the height of a terminal cell in pixels (`cellDisplayScale`): a cell of 18 pixels is a scale of 1, and a cell of 36 pixels is a scale of 2. mdb sets the zoom from this scale when the pane starts and on `ctrl+0`.
+
 To change what mdb does in a different terminal, write a function that takes the pixel `Terminal` and gives a `Host`. Add it to `HOSTS` with the name that pixel gives the terminal.
 
 ## The agent skill
@@ -195,7 +197,7 @@ The build also copies `index.html` and `style.css` to `dist/page/`. It also writ
 
 - The page shows HTML from markdown files. sanitize-html removes scripts and unsafe attributes.
 - `index.html` has a Content Security Policy. Scripts can only come from the page's own files.
-- `lockNavigation` (`src/main/navigation.ts`) stops all navigation away from the page. Links go through `classifyLink` (`src/core/links.ts`). A web link opens in your default browser. A different local file opens in Finder.
+- `lockNavigation` (`src/main/navigation.ts`) stops all navigation away from the page. Links go through `classifyLink` (`src/core/links.ts`). `openUrl` (`src/main/open-url.ts`) opens a web link. In a Rex pane, it runs `rex open` with the environment of the pane, so the link opens on the computer of the user, which can be a different computer. The command runs with no parent process (`ORPHAN_SCRIPT` in `src/core/open-url.ts`). If not, `rex open` finds that its parent, the mdb daemon, listens on a DevTools port, and asks the Rex app to forward that port. In other terminals, or if that command fails, it uses `shell.openExternal`, which opens your default browser. On Linux with no display, `shell.openExternal` opens nothing and gives no error. Thus `openUrl` does not call it there. If nothing opened the link, the result has `opened: false` and the problem that `rex open` wrote. Then the page copies the link address and shows a note with the problem next to the link. A different local file opens in Finder.
 - The page does not have Node access. The bridge gives it only the calls in `MdbBridge`.
 
 ## User data

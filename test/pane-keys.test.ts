@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { displayZoom, paneAction } from "../src/main/pane-keys.ts";
+import { cellDisplayScale, displayZoom, paneAction } from "../src/main/pane-keys.ts";
 
 const none = { ctrl: false, shift: false, alt: false, super: false };
 const press = (key: string, mods: Partial<typeof none> = {}) =>
@@ -28,4 +28,17 @@ test("the zoom makes up for a pane that started with the scale of a different di
   expect(displayZoom(2, 2)).toBe(1);
   expect(displayZoom(0, 2)).toBe(1);
   expect(displayZoom(2, Number.NaN)).toBe(1);
+});
+
+test("the height of a cell gives the scale of a display that mdb cannot see", () => {
+  // Rex cells are 18 pixels high on a 1x display, and 36 on a 2x display.
+  expect(cellDisplayScale(18)).toBe(1);
+  expect(cellDisplayScale(36)).toBe(2);
+  expect(cellDisplayScale(16)).toBe(1);
+  expect(cellDisplayScale(22)).toBe(1);
+  expect(cellDisplayScale(30)).toBe(2);
+  expect(cellDisplayScale(54)).toBe(3);
+  // A terminal that does not tell the cell size.
+  expect(cellDisplayScale(0)).toBe(1);
+  expect(cellDisplayScale(Number.NaN)).toBe(1);
 });

@@ -96,3 +96,38 @@ test("the page cannot navigate away from mdb", async () => {
     await page.eval("[location.pathname.endsWith('/dist/page/index.html'), typeof window.mdb]"),
   ).toEqual([true, "object"]);
 });
+
+const linkNotice = () => page.eval("document.querySelector('.link-notice')?.textContent");
+
+test("a web link opens out of mdb", async () => {
+  page = await open();
+  await expect.poll(title).toBe("Fixture Docs");
+  await page.click("a[href='https://example.com']");
+  await expect.poll(() => page.opened()).toEqual(["https://example.com"]);
+  expect(await linkNotice()).toBeNull();
+  expect(await page.clipboard()).toEqual([]);
+});
+
+test("a web link that cannot open copies its address and shows a notice", async () => {
+  page = await openPage({
+    args: ["test/fixtures/docs/README.md"],
+    height: 900,
+    cannotOpenLinks: true,
+  });
+  await expect.poll(title).toBe("Fixture Docs");
+  await page.click("a[href='https://example.com']");
+  await expect.poll(linkNotice).toBe("Cannot open the link here. Copied the link address.");
+  expect(await page.clipboard()).toEqual(["https://example.com"]);
+  await page.shot("5-link-copied");
+});
+
+test("the notice of a web link gives the problem that the opener reports", async () => {
+  page = await openPage({
+    args: ["test/fixtures/docs/README.md"],
+    height: 900,
+    cannotOpenLinks: "Turn on Remote Control.",
+  });
+  await expect.poll(title).toBe("Fixture Docs");
+  await page.click("a[href='https://example.com']");
+  await expect.poll(linkNotice).toBe("Turn on Remote Control. Copied the link address.");
+});

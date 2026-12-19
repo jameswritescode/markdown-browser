@@ -63,6 +63,8 @@ export interface Page {
   shot(name: string): Promise<void>;
   /** The text that the page copied, in order. */
   clipboard(): Promise<string[]>;
+  /** The web links that the page opened, in order. */
+  opened(): Promise<string[]>;
   /** Console messages, `quit` when the page asked mdb to quit, and `twin-quit` for the twin. */
   log: string[];
   close(): void;
@@ -149,6 +151,7 @@ export async function openPage(options: PageOptions): Promise<Page> {
     twinEval: <T>(code: string) => call("twin-eval", code) as Promise<T>,
     shot: (name) => call("shot", out, name) as Promise<void>,
     clipboard: () => call("clipboard") as Promise<string[]>,
+    opened: () => call("opened") as Promise<string[]>,
     log,
     close: () => child.kill(),
   };

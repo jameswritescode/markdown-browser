@@ -4,12 +4,14 @@ import { loadDoc, renderStdinDoc } from "../core/render.ts";
 import { scanDocs } from "../core/scan.ts";
 import { searchDocs } from "../core/search.ts";
 import { type StdinDoc, StdinStore, docPathFor, isStdinKey } from "../core/stdin.ts";
-import type { ScanResult, StartOptions } from "../shared/types.ts";
+import type { OpenResult, ScanResult, StartOptions } from "../shared/types.ts";
 import { DocWatchers, FolderWatchers } from "./watcher.ts";
 
 /** What a page asks of the pane that shows it. */
 export interface PaneHooks {
   copy(text: string): void;
+  /** Opens a web link for the user. */
+  openExternal(url: string): Promise<OpenResult>;
   quit(): void;
   /** The page can take a document from outside. */
   ready?(): void;
@@ -108,6 +110,9 @@ function registerHandlers(): void {
     const doc = isStdinKey(docPath) ? sessionOf(event).stdin.get(docPath) : null;
     return classifyLink(href, doc ? docPathFor(doc) : docPath);
   });
+  ipcMain.handle("mdb:open-external", (event, url: string): OpenResult | Promise<OpenResult> =>
+    isOpenableUrl(url) ? sessionOf(event).hooks.openExternal(url) : { opened: false },
+  );
   ipcMain.handle("mdb:put-stdin", (event, key: string, doc: StdinDoc) => {
     const session = sessionOf(event);
     const known = session.stdin.has(key);
@@ -127,9 +132,6 @@ function registerHandlers(): void {
     session.watchers.set(paths.filter((path) => !isStdinKey(path))),
   );
   on("mdb:watch-folders", (session, roots: string[]) => session.folders.set(roots));
-  on("mdb:open-external", (_session, url: string) => {
-    if (isOpenableUrl(url)) void shell.openExternal(url);
-  });
   on("mdb:reveal", (_session, path: string) => shell.showItemInFolder(path));
   on("mdb:copy", (session, text: string) => session.hooks.copy(text));
   on("mdb:ready", (session) => session.hooks.ready?.());

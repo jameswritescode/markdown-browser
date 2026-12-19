@@ -75,9 +75,12 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 | `page.twinEval(code)`        | Runs JavaScript in the twin page (see `twin` below), as `page.eval` does.                    |
 | `page.shot("top")`           | Saves `top.png` and `top.txt` in `build/page/<test file>/`.                                  |
 | `page.clipboard()`           | Gives the text that the page copied with `window.mdb.copy`, in order.                        |
+| `page.opened()`              | Gives the web links that the page opened, in order. The test does not open a browser.        |
 | `page.log`                   | The console messages of the page, and `quit` when the page asked mdb to quit.                |
 
-`openPage` takes `args` (the `mdb` arguments), and also `cwd`, `width`, `height`, `theme`, `background`, `twin`, and `snapshot`. `args` are relative to `cwd`. The default `cwd` is the repository root.
+`openPage` takes `args` (the `mdb` arguments), and also `cwd`, `width`, `height`, `theme`, `background`, `twin`, `snapshot`, and `cannotOpenLinks`. `args` are relative to `cwd`. The default `cwd` is the repository root.
+
+`cannotOpenLinks: true` makes the page work as on a computer that cannot open a web link. A string value is the problem that the opener reports.
 
 `snapshot` puts a snapshot in the start options, as the daemon does after a crash. Its paths must be absolute.
 

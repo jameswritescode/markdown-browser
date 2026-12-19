@@ -10,12 +10,14 @@ import {
 } from "@zenbu-labs/pixel";
 import { screen, type WebContents } from "@zenbu-labs/pixel/electron";
 import { useEffect, useState } from "react";
+import { hasDisplay } from "../core/display.ts";
 import type { StartOptions } from "../shared/types.ts";
 import { ContextMenu, type MenuItem } from "./context-menu.tsx";
 import { attachIpc } from "./ipc.ts";
 import { lockNavigation, resetZoomOnLoad } from "./navigation.ts";
 import { oncePerValue } from "./once-per-value.ts";
-import { displayZoom, paneAction } from "./pane-keys.ts";
+import { openUrl } from "./open-url.ts";
+import { cellDisplayScale, displayZoom, paneAction } from "./pane-keys.ts";
 
 const PAGE_URL = pathToFileURL(join(__dirname, "..", "page", "index.html")).href;
 const PRELOAD = join(__dirname, "preload.js");
@@ -66,14 +68,19 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
   let closeMenu: (() => void) | null = null;
   let detachIpc: (() => void) | null = null;
   let zoom = 1;
+  // On a server, Electron sees one display that is not real, with a scale of 1. The display of the
+  // user is on a different computer, and only the size of the terminal cells tells its scale.
+  const seesDisplay = hasDisplay(process.env, process.platform);
 
   // pixel takes the scale of the display that has the mouse pointer when the pane starts. The pane
   // can be on a different display, and then the page is too large or too small. The user presses
   // the key with the pointer on the display of the pane, and the zoom makes up the difference.
   function resetZoom(): void {
-    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const scale = seesDisplay
+      ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).scaleFactor
+      : cellDisplayScale(root.info.cellHeight);
     const fixed = Number(config.env?.PIXEL_DISPLAY_SCALE) > 0;
-    zoom = fixed ? 1 : displayZoom(root.displayScale, display.scaleFactor);
+    zoom = fixed ? 1 : displayZoom(root.displayScale, scale);
     view?.webContents.setZoomFactor(zoom);
   }
 
@@ -121,6 +128,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
 
   if (options.background === "transparent") root.setClearColor([0, 0, 0, 0]);
   if (config.fps) root.setRender({ maxFps: config.fps });
+  if (!seesDisplay) resetZoom();
 
   // Each render gives the ref again. A new session there would lose the stdin documents and the
   // watchers of the page.
@@ -130,6 +138,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
     detachIpc?.();
     detachIpc = attachIpc(options, contents, {
       copy: (text) => root.setClipboard(text),
+      openExternal: (url) => openUrl(url, config.env),
       quit: () => pane.stop(),
       ready: () => config.ready?.(pane),
     });

@@ -132,6 +132,13 @@ export interface PaneSnapshot {
   waiting?: number;
 }
 
+/** What came of an attempt to open a web link out of mdb. */
+export interface OpenResult {
+  opened: boolean;
+  /** Why the link did not open, in the words of the program that mdb asked to open it. */
+  problem?: string;
+}
+
 export interface MdbBridge {
   start(): Promise<StartOptions>;
   scan(root: string): Promise<ScanResult>;
@@ -146,7 +153,8 @@ export interface MdbBridge {
   /** Watches these folders for markdown files that appear or go away. */
   watchFolders(roots: string[]): void;
   onFolderChanged(cb: (root: string) => void): () => void;
-  openExternal(url: string): void;
+  /** Opens a web link out of mdb. */
+  openExternal(url: string): Promise<OpenResult>;
   reveal(path: string): void;
   copy(text: string): void;
   ready(): void;
