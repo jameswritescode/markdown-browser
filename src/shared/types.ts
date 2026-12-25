@@ -42,6 +42,13 @@ export interface RenderedDoc {
   title: string;
   html: string;
   outline: OutlineItem[];
+  /** The stamp of the file that the HTML came from (`stampOf`). Null for a stdin document. */
+  stamp: string | null;
+  /**
+   * For each task box of the document, in order: the byte offset in the file of the character
+   * between its brackets. The checkbox of task `n` has `data-task="n"`. Empty for a stdin document.
+   */
+  tasks: number[];
 }
 
 export type MissingDoc = { missing: true; path: string };

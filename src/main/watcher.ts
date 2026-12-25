@@ -1,5 +1,6 @@
 import { type FSWatcher, statSync, watch } from "node:fs";
 import { isMarkdownPath } from "../core/scan.ts";
+import { stampOf } from "../core/stamp.ts";
 
 const WATCH_DEBOUNCE_MS = 100;
 const RETRY_MS = 500;
@@ -18,7 +19,7 @@ export class DocWatcher {
     this.close();
     this.path = path;
     if (!path) return;
-    this.stamp = stampOf(path);
+    this.stamp = stampAt(path);
     this.arm(path, false);
   }
 
@@ -48,7 +49,7 @@ export class DocWatcher {
     this.timer = setTimeout(() => {
       if (!this.path) return;
       // macOS also reports metadata changes, for example from Spotlight.
-      const stamp = stampOf(this.path);
+      const stamp = stampAt(this.path);
       if (stamp === this.stamp) return;
       this.stamp = stamp;
       this.notify(this.path);
@@ -64,11 +65,10 @@ export class DocWatcher {
   }
 }
 
-/** The modification time and size of a file, or "missing". */
-function stampOf(path: string): string {
+/** The stamp of a file, or "missing". */
+function stampAt(path: string): string {
   try {
-    const { mtimeMs, size } = statSync(path);
-    return `${mtimeMs}:${size}`;
+    return stampOf(statSync(path));
   } catch {
     return "missing";
   }

@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
 import { loadDoc, renderMarkdown, renderStdinDoc } from "../src/core/render.ts";
-import { FIX } from "./helpers.ts";
+import { FIX, FIXTURES } from "./helpers.ts";
 
 const doc = renderMarkdown(readFileSync(FIX("README.md"), "utf8"), FIX("README.md"));
 
@@ -81,4 +81,41 @@ test("a stdin document renders under its key, with links from its base folder", 
   expect(rendered.html).toContain('href="usage.md"');
   expect(renderStdinDoc("stdin:abc", { ...doc, text: "# Notes\n" }).title).toBe("Notes");
   expect(renderStdinDoc("stdin:title:T", { ...doc, title: "T" }).title).toBe("T");
+});
+
+const TASKS =
+  "\uFEFF---\ntitle: T\n---\n# T é\r\n\r\n- [ ] one\r\n- [x] two\r\n  - [X] nested\r\n\r\n> 1. [ ] quoted\r\n\r\n-\r\n  [ ] late\r\n\r\n* [ ] [link](a.md) `[x]`\r\n\r\n- [ ]no space\r\n- plain [ ] item\r\n";
+
+test("gives the byte offset of each task box, and numbers the boxes", () => {
+  const r = renderMarkdown(TASKS, FIX("tasks.md"));
+  const bytes = Buffer.from(TASKS);
+  expect(r.tasks.map((at) => bytes.subarray(at - 1, at + 2).toString())).toEqual([
+    "[ ]",
+    "[x]",
+    "[X]",
+    "[ ]",
+    "[ ]",
+    "[ ]",
+  ]);
+  const boxes = [...r.html.matchAll(/<input[^>]*>/g)].map((m) => m[0]);
+  expect(boxes.map((b) => /data-task="(\d+)"/.exec(b)?.[1])).toEqual([
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+  ]);
+  expect(boxes.every((b) => /\bdisabled\b/.test(b))).toBe(true);
+  expect(r.stamp).toBeNull();
+});
+
+test("a file document has the stamp of its file, and a stdin document has no stamp and no tasks", async () => {
+  const doc = await loadDoc(FIX("README.md"));
+  if ("missing" in doc) throw new Error("missing");
+  const stats = statSync(FIX("README.md"));
+  expect(doc.stamp).toBe(`${stats.mtimeMs}:${stats.size}`);
+  expect(doc.tasks.length).toBeGreaterThan(0);
+  const stdin = renderStdinDoc("stdin:x", { text: "- [ ] a\n", title: null, base: FIXTURES });
+  expect([stdin.stamp, stdin.tasks]).toEqual([null, []]);
 });
