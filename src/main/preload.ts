@@ -31,6 +31,8 @@ const bridge: MdbBridge = {
     return () => changeListeners.delete(cb);
   },
   openExternal: (url) => ipcRenderer.invoke("mdb:open-external", url),
+  toggleTask: (path, stamp, offset, checked) =>
+    ipcRenderer.invoke("mdb:toggle-task", path, stamp, offset, checked),
   reveal: (path) => ipcRenderer.send("mdb:reveal", path),
   copy: (text) => ipcRenderer.send("mdb:copy", text),
   ready: () => ipcRenderer.send("mdb:ready"),
