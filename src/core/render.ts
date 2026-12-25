@@ -71,7 +71,9 @@ const TASK_BOX = '<input class="task-list-item-checkbox"';
 function taskRule(md: MarkdownIt) {
   md.core.ruler.after("github-task-lists", "task_numbers", (state) => {
     const lines: number[] = (state.env.taskLines = []);
-    for (const token of state.tokens) {
+    for (const [i, token] of state.tokens.entries()) {
+      // Only the plugin gives a list item this class. Raw HTML can have the same checkbox.
+      if (state.tokens[i - 2]?.attrGet("class") !== "task-list-item") continue;
       const box = token.type === "inline" ? token.children?.[0] : undefined;
       if (box?.type !== "html_inline" || !box.content.startsWith(TASK_BOX) || !token.map) continue;
       box.content = box.content.replace("<input ", `<input data-task="${lines.length}" `);
@@ -213,21 +215,25 @@ export function renderMarkdown(
 }
 
 export async function loadDoc(path: string): Promise<RenderedDoc | MissingDoc> {
-  let source: string;
+  let bytes: Buffer;
   let stamp: string;
   try {
     const file = await open(path);
     try {
       // The stamp comes first: if the file changes during the read, the stamp is the old one.
       stamp = stampOf(await file.stat());
-      source = await file.readFile("utf8");
+      bytes = await file.readFile();
     } finally {
       await file.close();
     }
   } catch {
     return { missing: true, path };
   }
-  return { ...renderMarkdown(source, path), stamp };
+  const source = bytes.toString("utf8");
+  const doc = renderMarkdown(source, path);
+  // In a file that is not UTF-8, the text is not the bytes of the file, and the offsets are wrong.
+  if (!Buffer.from(source).equals(bytes)) return { ...doc, tasks: [] };
+  return { ...doc, stamp };
 }
 
 /** Renders a stdin document under its key, with URLs resolved against the caller's folder. */

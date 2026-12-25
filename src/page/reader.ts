@@ -1,6 +1,6 @@
 import { mount, parse } from "pele";
 import { findHeading } from "../core/heading.ts";
-import type { HistorySnapshot, OutlineItem, RenderedDoc } from "../shared/types.ts";
+import type { HistorySnapshot, OutlineItem, RenderedDoc, ToggleResult } from "../shared/types.ts";
 import { addCopyButtons } from "./copy-code.ts";
 import { el } from "./dom.ts";
 import { findMatches, stepMatch } from "./find.ts";
@@ -65,6 +65,11 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
 
   const history = new History<ReaderEntry>();
   let current: RenderedDoc | null = null;
+  // One toggle of a task box at a time: a toggle needs the stamp that the toggle before it gave.
+  let toggling: Promise<void> = Promise.resolve();
+  let toggleRuns = false;
+  /** How many toggles ended. */
+  let toggles = 0;
   let outlineShown = false;
   let observer: IntersectionObserver | null = null;
   let headings: HTMLElement[] = [];
@@ -305,14 +310,22 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     heading: string | null,
   ): Promise<boolean | null> => {
     const seq = ++renderSeq;
-    rendering++;
     let doc: Awaited<ReturnType<typeof window.mdb.render>>;
-    try {
-      doc = await window.mdb.render(path);
-    } finally {
-      rendering--;
+    for (;;) {
+      const toggled = toggles;
+      rendering++;
+      try {
+        doc = await window.mdb.render(path);
+      } finally {
+        rendering--;
+      }
+      if (seq !== renderSeq) return null;
+      // A toggle wrote the file during the render, so the render can have the text from before
+      // the write. It would show the box as it was, with an old stamp.
+      if (!toggleRuns && toggled === toggles) break;
+      await toggling;
+      if (seq !== renderSeq) return null;
     }
-    if (seq !== renderSeq) return null;
     if ("missing" in doc) {
       showMissing(path);
       return null;
@@ -440,9 +453,6 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     setTimeout(() => notice.remove(), 4000);
   };
 
-  // One toggle at a time: a toggle needs the stamp that the toggle before it gave.
-  let toggling: Promise<void> = Promise.resolve();
-
   article.addEventListener("change", (event) => {
     const box = event.target as HTMLInputElement;
     const doc = current;
@@ -455,7 +465,16 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     toggling = toggling.then(async () => {
       // A new render shows the file as it is now, and its boxes can be different boxes.
       if (current !== doc || doc.stamp === null) return;
-      const result = await window.mdb.toggleTask(doc.path, doc.stamp, offset, checked);
+      toggleRuns = true;
+      let result: ToggleResult;
+      try {
+        result = await window.mdb.toggleTask(doc.path, doc.stamp, offset, checked);
+      } catch {
+        result = { ok: false, problem: "Cannot write to the file." };
+      } finally {
+        toggleRuns = false;
+        toggles++;
+      }
       if (result.ok) doc.stamp = result.stamp;
       else if (box.isConnected) {
         box.checked = !checked;

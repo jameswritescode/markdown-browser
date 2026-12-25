@@ -47,6 +47,8 @@ test("a click on a task box changes the file", async () => {
     .toBe(`# Tasks\n\n- [ ] one\n- [ ] two\n- [x] three\n\n${RAW}`);
   // The box does not keep the focus, so the page down key does not toggle it.
   expect(await page.eval(`document.activeElement?.tagName`)).not.toBe("INPUT");
+  // Also not when the box has the focus all the same.
+  expect(await page.eval(`(${BOXES}[1].focus(), document.activeElement?.tagName)`)).toBe("INPUT");
   await page.key(" ");
   await page.click(".markdown-body input:not([data-task])");
   await page.click('.markdown-body input[data-task="9"]');
@@ -78,6 +80,29 @@ test("mdb does not change a box when the file changed behind the page", async ()
   await expect.poll(() => page.eval(`window.NOTES`)).toEqual(["The file changed. Try again."]);
   await expect.poll(() => page.eval(`${BOXES}.map((b) => b.checked)`)).toEqual([false, true]);
   expect(readFile(file)).toBe("- [ ] one\n- [x] two\n");
+});
+
+test("a render that started before a click does not show the box as it was", async () => {
+  const file = "build/page-files/tasks-cross/doc.md";
+  makeFiles({ "build/page-files/tasks-cross/": "", [file]: "- [ ] one\n- [ ] two\n" });
+  page = await openPage({ args: [file], width: 900, height: 500 });
+  await expect.poll(() => page.eval(`${BOXES}.map((b) => b.disabled)`)).toEqual([false, false]);
+  // The reader asks for a render, and the click comes before the reply. The main process reads
+  // the file for the render before the toggle writes it. STATES gets box 0 of each render.
+  await page.eval(`(() => {
+    window.STATES = [];
+    new MutationObserver(() => {
+      const box = ${BOXES}[0];
+      if (box) window.STATES.push(box.checked);
+    }).observe(document.querySelector('.markdown-body'), { childList: true });
+    window.mdbTest.changed(location.pathname.replace(/dist\\/page\\/index.html$/, '') + '${file}');
+    ${BOXES}[0].click();
+  })()`);
+  await expect.poll(() => readFile(file)).toBe("- [x] one\n- [ ] two\n");
+  await expect.poll(() => page.eval(`window.STATES.length > 0`)).toBe(true);
+  await sleep(700);
+  expect(await page.eval(`window.STATES.includes(false)`)).toBe(false);
+  expect(await page.eval(`${BOXES}.map((b) => b.checked)`)).toEqual([true, false]);
 });
 
 test("mdb says when it cannot write to the file", async () => {
