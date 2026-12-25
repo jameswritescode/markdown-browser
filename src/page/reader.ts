@@ -326,6 +326,7 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
       else showNotice(`no heading matches "${heading}"`);
     }
     article.innerHTML = doc.html;
+    enableTasks(doc);
     renderDiagrams();
     addCopyButtons(article);
     paintOutline(doc.outline);
@@ -413,6 +414,54 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
       window.mdb.copy(target.url);
       showLinkNotice(link, `${problem ?? "Cannot open the link here."} Copied the link address.`);
     }
+  });
+
+  const TASK_BOX = "input.task-list-item-checkbox[type=checkbox][data-task]";
+
+  // A stdin document has no file to change, so its boxes stay disabled.
+  const enableTasks = (doc: RenderedDoc) => {
+    if (doc.stamp === null) return;
+    for (const box of article.querySelectorAll<HTMLInputElement>(TASK_BOX)) {
+      box.disabled = false;
+      // Only the mouse changes a box: with the focus, the page down key would change it too.
+      box.tabIndex = -1;
+    }
+  };
+
+  /** Shows a note at the end of the line of a task, before the lists in the task. */
+  const showTaskNotice = (box: HTMLElement, text: string) => {
+    const line = box.parentElement;
+    if (!line) return;
+    line.querySelector(":scope > .link-notice")?.remove();
+    const notice = el("span", "link-notice", text);
+    const lists = line.querySelector(":scope > ul, :scope > ol");
+    if (lists) lists.before(notice);
+    else line.append(notice);
+    setTimeout(() => notice.remove(), 4000);
+  };
+
+  // One toggle at a time: a toggle needs the stamp that the toggle before it gave.
+  let toggling: Promise<void> = Promise.resolve();
+
+  article.addEventListener("change", (event) => {
+    const box = event.target as HTMLInputElement;
+    const doc = current;
+    if (!doc || !box.matches?.(TASK_BOX)) return;
+    // Raw HTML in the document can have a box with a number that no task has.
+    const offset = doc.tasks[Number(box.dataset.task)];
+    if (offset === undefined) return;
+    box.blur();
+    const checked = box.checked;
+    toggling = toggling.then(async () => {
+      // A new render shows the file as it is now, and its boxes can be different boxes.
+      if (current !== doc || doc.stamp === null) return;
+      const result = await window.mdb.toggleTask(doc.path, doc.stamp, offset, checked);
+      if (result.ok) doc.stamp = result.stamp;
+      else if (box.isConnected) {
+        box.checked = !checked;
+        showTaskNotice(box, result.problem);
+      }
+    });
   });
 
   const unsubscribe = window.mdb.onChanged(async (path) => {

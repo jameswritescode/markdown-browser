@@ -42,7 +42,7 @@ mdb shows the document like the GitHub page for a README file. mdb uses the colo
 mdb shows these items:
 
 - Headings, lists, tables, quotes, and links.
-- Task lists.
+- Task lists. Click a box to tick it. Refer to [Task lists](#task-lists).
 - Footnotes.
 - Alerts, for example `> [!NOTE]` and `> [!WARNING]`.
 - Code blocks with syntax colors.
@@ -390,6 +390,16 @@ These keys work in the file list and in a document.
 
 If the page is too large or too small, for example on a second monitor, move the mouse pointer to the pane and press `ctrl+0`. On a computer with no display, such as a Linux server, mdb cannot see your display. There, mdb finds the scale of your display from the size of the terminal cells, when it starts and when you press `ctrl+0`. mdb can only see `ctrl+0` if your terminal uses the kitty keyboard protocol.
 
+### Task lists
+
+mdb is not an editor, but you can tick the boxes of a task list. Click a box to tick it. Click it again to clear it. mdb changes only that box in the file: `[ ]` becomes `[x]`, or `[x]` becomes `[ ]`. This is the only change that mdb makes to your files.
+
+If the file changed after mdb showed it, mdb does not change the box. mdb shows `The file changed. Try again.` next to the task, and then shows the new text of the file. Click the box again.
+
+If mdb cannot write to the file, it shows `Cannot write to the file.`
+
+You cannot tick a box in a document from stdin, because that document has no file. Only the mouse ticks a box. There is no key for it.
+
 ### Document keys
 
 | Key                    | Action                                                                           |
@@ -404,6 +414,7 @@ If the page is too large or too small, for example on a second monitor, move the
 | `ctrl+[`, `ctrl+]`     | Go back or forward after you follow a link.                                      |
 | `ctrl+b`               | Show or hide the outline.                                                        |
 | `cmd+c`                | Copy the selected text. In Ghostty, read [Ghostty and cmd+c](#ghostty-and-cmdc). |
+| Click a task box       | Tick or clear the task in the file. Refer to [Task lists](#task-lists).          |
 | Right-click            | Open the copy menu.                                                              |
 | `ctrl+c`, `ctrl+q`     | Quit.                                                                            |
 

@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { expect } from "vitest";
@@ -21,6 +21,11 @@ export function writeFile(path: string, text: string): void {
   const file = resolve(root, path);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
+}
+
+/** Reads a file relative to the repository root. */
+export function readFile(path: string): string {
+  return readFileSync(resolve(root, path), "utf8");
 }
 
 /** Removes a file relative to the repository root. */
