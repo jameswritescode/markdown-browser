@@ -81,6 +81,8 @@ A numbered list can start at a different number:
 
 ### Task list
 
+Click a box to tick it. mdb writes the change to this file.
+
 - [x] Write the showcase
 - [x] Add diagrams
 - [ ] Read all of it

@@ -42,6 +42,13 @@ export interface RenderedDoc {
   title: string;
   html: string;
   outline: OutlineItem[];
+  /** The stamp of the file that the HTML came from (`stampOf`). Null for a stdin document. */
+  stamp: string | null;
+  /**
+   * For each task box of the document, in order: the byte offset in the file of the character
+   * between its brackets. The checkbox of task `n` has `data-task="n"`. Empty for a stdin document.
+   */
+  tasks: number[];
 }
 
 export type MissingDoc = { missing: true; path: string };
@@ -144,6 +151,11 @@ export interface OpenResult {
   problem?: string;
 }
 
+/** What came of an attempt to tick or clear a task box in a file. */
+export type ToggleResult =
+  /** `stamp` is the stamp of the file after the change. */
+  { ok: true; stamp: string } | { ok: false; problem: string };
+
 export interface MdbBridge {
   start(): Promise<StartOptions>;
   scan(root: string): Promise<ScanResult>;
@@ -160,6 +172,11 @@ export interface MdbBridge {
   onFolderChanged(cb: (root: string) => void): () => void;
   /** Opens a web link out of mdb. */
   openExternal(url: string): Promise<OpenResult>;
+  /**
+   * Ticks (`checked`) or clears the task box at `offset` in the file. `stamp` and `offset` come
+   * from the `RenderedDoc` of the file.
+   */
+  toggleTask(path: string, stamp: string, offset: number, checked: boolean): Promise<ToggleResult>;
   reveal(path: string): void;
   copy(text: string): void;
   ready(): void;

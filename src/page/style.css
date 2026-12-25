@@ -575,6 +575,10 @@ mark.hit {
   accent-color: var(--accent);
 }
 
+.markdown-body .task-list-item-checkbox:enabled {
+  cursor: pointer;
+}
+
 .markdown-body blockquote {
   padding: 0 1em;
   color: var(--muted);

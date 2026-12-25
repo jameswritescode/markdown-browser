@@ -45,6 +45,9 @@ you edit a file that mdb shows, you do not need to run mdb again. If you run mdb
 that is open, mdb goes to its tab and does not open a copy; add `--heading` to point at the
 section that you changed.
 
+The user can click a task list box (`- [ ]`) in a document from a file. mdb then changes that box
+in the file: `[ ]` becomes `[x]`, or `[x]` becomes `[ ]`. Read the file again before you edit it.
+
 The command prints what it did: `opened … in a new pane`, `opened … in a tab in the mdb pane`,
 `switched to … in the mdb pane`, `showing … in the mdb pane`, or `updated … in the mdb pane`.
 

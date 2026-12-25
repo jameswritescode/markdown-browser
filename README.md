@@ -8,6 +8,7 @@ Use mdb to find and read the markdown files in a folder. mdb is similar to [glow
 
 - Documents look like a README on GitHub, in the colors of your terminal.
 - Images, tables, footnotes, task lists, frontmatter, and code with syntax colors.
+- Task lists that you tick with a click. mdb writes the change to the file.
 - Mermaid diagrams, drawn with [Pele](https://github.com/obsidianmd/pele).
 - A file list with a filter, and a search for text in all the documents.
 - Tabs, an outline, and find in the document.

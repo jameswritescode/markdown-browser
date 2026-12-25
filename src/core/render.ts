@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import hljs from "highlight.js";
@@ -12,6 +12,7 @@ import { type Frontmatter, splitFrontmatter } from "./frontmatter.ts";
 import { slugify } from "./heading.ts";
 import { safeDecode } from "./links.ts";
 import { titleOf } from "./scan.ts";
+import { stampOf } from "./stamp.ts";
 import { type StdinDoc, docPathFor } from "./stdin.ts";
 
 const ALERT_TYPES = ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"] as const;
@@ -64,6 +65,37 @@ function findClose(tokens: Token[], openIndex: number): number {
   return -1;
 }
 
+const TASK_BOX = '<input class="task-list-item-checkbox"';
+
+/** Gives each task box its number, and keeps the source line of each box in `env.taskLines`. */
+function taskRule(md: MarkdownIt) {
+  md.core.ruler.after("github-task-lists", "task_numbers", (state) => {
+    const lines: number[] = (state.env.taskLines = []);
+    for (const [i, token] of state.tokens.entries()) {
+      // Only the plugin gives a list item this class. Raw HTML can have the same checkbox.
+      if (state.tokens[i - 2]?.attrGet("class") !== "task-list-item") continue;
+      const box = token.type === "inline" ? token.children?.[0] : undefined;
+      if (box?.type !== "html_inline" || !box.content.startsWith(TASK_BOX) || !token.map) continue;
+      box.content = box.content.replace("<input ", `<input data-task="${lines.length}" `);
+      lines.push(token.map[0]);
+    }
+  });
+}
+
+/**
+ * The byte offset in `source` of the character between the brackets of each task box. markdown-it
+ * changes the line ends in its own copy of the text, so the lines are found in the text as it is.
+ */
+function taskOffsets(source: string, body: string, lines: number[]): number[] {
+  const starts = [0];
+  for (const end of body.matchAll(/\r\n?|\n/g)) starts.push(end.index + end[0].length);
+  const head = source.length - body.length;
+  // Only quote marks, spaces, and list markers come before the box, so the first "[" is the box.
+  return lines.map((line) =>
+    Buffer.byteLength(source.slice(0, head + body.indexOf("[", starts[line]!) + 1)),
+  );
+}
+
 function createMarkdown(): MarkdownIt {
   const md: MarkdownIt = markdownIt({
     html: true,
@@ -72,6 +104,7 @@ function createMarkdown(): MarkdownIt {
   });
   md.use(footnote);
   md.use(taskLists, { enabled: false });
+  taskRule(md);
   md.use(anchor, { slugify, uniqueSlugStartIndex: 1 });
   alertRule(md);
   return md;
@@ -100,7 +133,7 @@ function sanitize(html: string, docPath: string): string {
       a: ["href", "name", "target", "rel"],
       img: ["src", "alt", "width", "height", "loading"],
       source: ["srcset", "media", "type"],
-      input: ["type", "checked", "disabled"],
+      input: ["type", "checked", "disabled", "data-task"],
       th: ["style"],
       td: ["style"],
       ol: ["start"],
@@ -167,7 +200,7 @@ export function renderMarkdown(
   titleOverride: string | null = null,
 ): RenderedDoc {
   const { frontmatter, body } = splitFrontmatter(source);
-  const env = {};
+  const env: { taskLines?: number[] } = {};
   const tokens = markdown.parse(body, env);
   const html =
     frontmatterHtml(frontmatter) + markdown.renderer.render(tokens, markdown.options, env);
@@ -176,21 +209,35 @@ export function renderMarkdown(
     title: titleOverride ?? titleOf(source, basename(docPath)),
     html: sanitize(html, docPath),
     outline: outlineOf(tokens),
+    stamp: null,
+    tasks: taskOffsets(source, body, env.taskLines ?? []),
   };
 }
 
 export async function loadDoc(path: string): Promise<RenderedDoc | MissingDoc> {
-  let source: string;
+  let bytes: Buffer;
+  let stamp: string;
   try {
-    source = await readFile(path, "utf8");
+    const file = await open(path);
+    try {
+      // The stamp comes first: if the file changes during the read, the stamp is the old one.
+      stamp = stampOf(await file.stat());
+      bytes = await file.readFile();
+    } finally {
+      await file.close();
+    }
   } catch {
     return { missing: true, path };
   }
-  return renderMarkdown(source, path);
+  const source = bytes.toString("utf8");
+  const doc = renderMarkdown(source, path);
+  // In a file that is not UTF-8, the text is not the bytes of the file, and the offsets are wrong.
+  if (!Buffer.from(source).equals(bytes)) return { ...doc, tasks: [] };
+  return { ...doc, stamp };
 }
 
 /** Renders a stdin document under its key, with URLs resolved against the caller's folder. */
 export function renderStdinDoc(key: string, doc: StdinDoc): RenderedDoc {
   const title = doc.title ?? titleOf(doc.text, "stdin");
-  return { ...renderMarkdown(doc.text, docPathFor(doc), title), path: key };
+  return { ...renderMarkdown(doc.text, docPathFor(doc), title), path: key, tasks: [] };
 }

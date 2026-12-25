@@ -1,6 +1,6 @@
 import { mount, parse } from "pele";
 import { findHeading } from "../core/heading.ts";
-import type { HistorySnapshot, OutlineItem, RenderedDoc } from "../shared/types.ts";
+import type { HistorySnapshot, OutlineItem, RenderedDoc, ToggleResult } from "../shared/types.ts";
 import { addCopyButtons } from "./copy-code.ts";
 import { el } from "./dom.ts";
 import { findMatches, stepMatch } from "./find.ts";
@@ -65,6 +65,11 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
 
   const history = new History<ReaderEntry>();
   let current: RenderedDoc | null = null;
+  // One toggle of a task box at a time: a toggle needs the stamp that the toggle before it gave.
+  let toggling: Promise<void> = Promise.resolve();
+  let toggleRuns = false;
+  /** How many toggles ended. */
+  let toggles = 0;
   let outlineShown = false;
   let observer: IntersectionObserver | null = null;
   let headings: HTMLElement[] = [];
@@ -305,14 +310,22 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     heading: string | null,
   ): Promise<boolean | null> => {
     const seq = ++renderSeq;
-    rendering++;
     let doc: Awaited<ReturnType<typeof window.mdb.render>>;
-    try {
-      doc = await window.mdb.render(path);
-    } finally {
-      rendering--;
+    for (;;) {
+      const toggled = toggles;
+      rendering++;
+      try {
+        doc = await window.mdb.render(path);
+      } finally {
+        rendering--;
+      }
+      if (seq !== renderSeq) return null;
+      // A toggle wrote the file during the render, so the render can have the text from before
+      // the write. It would show the box as it was, with an old stamp.
+      if (!toggleRuns && toggled === toggles) break;
+      await toggling;
+      if (seq !== renderSeq) return null;
     }
-    if (seq !== renderSeq) return null;
     if ("missing" in doc) {
       showMissing(path);
       return null;
@@ -326,6 +339,7 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
       else showNotice(`no heading matches "${heading}"`);
     }
     article.innerHTML = doc.html;
+    enableTasks(doc);
     renderDiagrams();
     addCopyButtons(article);
     paintOutline(doc.outline);
@@ -413,6 +427,60 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
       window.mdb.copy(target.url);
       showLinkNotice(link, `${problem ?? "Cannot open the link here."} Copied the link address.`);
     }
+  });
+
+  const TASK_BOX = "input.task-list-item-checkbox[type=checkbox][data-task]";
+
+  // A stdin document has no file to change, so its boxes stay disabled.
+  const enableTasks = (doc: RenderedDoc) => {
+    if (doc.stamp === null) return;
+    for (const box of article.querySelectorAll<HTMLInputElement>(TASK_BOX)) {
+      box.disabled = false;
+      // Only the mouse changes a box: with the focus, the page down key would change it too.
+      box.tabIndex = -1;
+    }
+  };
+
+  /** Shows a note at the end of the line of a task, before the lists in the task. */
+  const showTaskNotice = (box: HTMLElement, text: string) => {
+    const line = box.parentElement;
+    if (!line) return;
+    line.querySelector(":scope > .link-notice")?.remove();
+    const notice = el("span", "link-notice", text);
+    const lists = line.querySelector(":scope > ul, :scope > ol");
+    if (lists) lists.before(notice);
+    else line.append(notice);
+    setTimeout(() => notice.remove(), 4000);
+  };
+
+  article.addEventListener("change", (event) => {
+    const box = event.target as HTMLInputElement;
+    const doc = current;
+    if (!doc || !box.matches?.(TASK_BOX)) return;
+    // Raw HTML in the document can have a box with a number that no task has.
+    const offset = doc.tasks[Number(box.dataset.task)];
+    if (offset === undefined) return;
+    box.blur();
+    const checked = box.checked;
+    toggling = toggling.then(async () => {
+      // A new render shows the file as it is now, and its boxes can be different boxes.
+      if (current !== doc || doc.stamp === null) return;
+      toggleRuns = true;
+      let result: ToggleResult;
+      try {
+        result = await window.mdb.toggleTask(doc.path, doc.stamp, offset, checked);
+      } catch {
+        result = { ok: false, problem: "Cannot write to the file." };
+      } finally {
+        toggleRuns = false;
+        toggles++;
+      }
+      if (result.ok) doc.stamp = result.stamp;
+      else if (box.isConnected) {
+        box.checked = !checked;
+        showTaskNotice(box, result.problem);
+      }
+    });
   });
 
   const unsubscribe = window.mdb.onChanged(async (path) => {

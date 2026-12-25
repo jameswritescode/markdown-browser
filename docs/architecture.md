@@ -68,7 +68,7 @@ The page is a plain DOM app. It does not use a framework. esbuild bundles `src/p
 | `tab-route.ts`          | Decides where a remote open goes: switch to a tab, use the front tab, replace, or add a tab.                  |
 | `tab-labels.ts`         | The name on each tab: the document title, and the file name or the folder when two tabs have the same title.  |
 | `finder.ts`             | The file list: filter, text search, and the selection.                                                        |
-| `reader.ts`             | The document: outline, find, history, live reload, links, the status line, and the scroll keys.               |
+| `reader.ts`             | The document: outline, find, history, live reload, links, task boxes, the status line, and the scroll keys.   |
 | `find.ts`, `history.ts` | Find matches in text, and back and forward history.                                                           |
 | `copy-code.ts`          | The copy button on code blocks.                                                                               |
 | `style.css`             | All the styles. The colors come from CSS variables that `src/core/theme.ts` makes from the terminal colors.   |
@@ -99,7 +99,7 @@ Many finders and readers can exist at the same time. Thus they obey these rules:
    2. markdown-it makes HTML. Its plugins add footnotes, task lists, and heading ids. highlight.js colors the code. A `mermaid` code block becomes `<pre class="mermaid">`.
    3. The frontmatter becomes a property list at the top.
    4. sanitize-html removes unsafe HTML. Relative image paths become `file://` URLs.
-   5. The result is a `RenderedDoc`: the path, the title, the HTML, and the outline.
+   5. The result is a `RenderedDoc`: the path, the title, the HTML, the outline, the stamp of the file, and the place of each task box. Read [Task lists](#task-lists).
 3. The reader puts the HTML in the page. Then it draws each Mermaid block with Pele, adds the copy buttons, makes the outline, and goes to the anchor or the heading.
 
 The title comes from `titleOf` (`src/core/scan.ts`): the frontmatter `title`, else the first level-1 heading, else the file name. The finder rows and the tab labels use the same title.
@@ -115,6 +115,16 @@ The main process keeps one scan for each folder. Each tab can have a different f
 ## Live reload
 
 The page sends the paths of all the open documents with `window.mdb.watch(paths)`. `DocWatchers` (`src/main/watcher.ts`) keeps one file watcher for each path. When the modification time or the size of a file changes, the main process sends `mdb:changed` to the page. macOS also reports changes to the metadata of a file, for example from Spotlight. The watcher ignores them, because they do not change the document. Each reader that shows that file renders it again, and keeps its scroll position. If the reader is in a background tab, the tab gets a dot.
+
+## Task lists
+
+mdb does not edit documents. There is one exception: a click on a task box changes `[ ]` to `[x]`, or back, in the file.
+
+- **Render**: `loadDoc` takes the stamp of the file before it reads the text. The stamp is the modification time and the size (`stampOf` in `src/core/stamp.ts`). `DocWatcher` uses the same stamp. A rule after the task list plugin gives each checkbox of the plugin its number (`data-task`). A checkbox from raw HTML gets no number. `taskOffsets` finds, for each box, the byte offset in the file of the character between the brackets. It finds the lines in the text of the file, not in the text of markdown-it, because markdown-it changes the line ends in its own copy. The `RenderedDoc` has the stamp and the offsets. A stdin document has no stamp and no offsets. A file that is not UTF-8 also has none: its text is not the bytes of the file, so the offsets would be wrong.
+- **Page**: the HTML has all boxes disabled. The reader enables the task boxes of a document that has a stamp. On a click, the browser changes the box, and the reader calls `window.mdb.toggleTask` with the path, the stamp, the offset, and the new state. The reader does one toggle at a time, because each toggle needs the stamp that the toggle before it gave. If a new render came before a toggle starts, the reader drops the toggle: the boxes of the new render can be different boxes. The reader removes the focus from the box, and the box is not in the tab order. If not, the page down key would toggle the box too. A render can read the file before a toggle writes it, and come back after. That render would show the box as it was, with an old stamp. Thus `renderNow` does not use a render if a toggle ran or ended while it waited: it waits for the toggles, and asks again.
+- **Toggle** (`toggleTask` in `src/core/task.ts`): the main process opens the file, and refuses if the stamp is not the stamp of the render. Then it reads the 3 bytes at the offset. It refuses if they are not `[ ]` for a tick, or `[x]` or `[X]` for a clear. This check is for a change that kept the time and the size of the file. Then it writes one byte in place, and gives back the new stamp. mdb never writes the full file. Thus a toggle cannot remove text that a different program wrote at the same time, and a symlink stays a symlink.
+- **Refusal**: the reader changes the box back, and shows the problem at the end of the line of the task for 4 seconds.
+- **After the toggle**: the write changes the stamp, so the live reload renders the document again in all the tabs that show it.
 
 ## Stdin documents
 
@@ -200,6 +210,7 @@ The build also copies `index.html` and `style.css` to `dist/page/`. It also writ
 - `index.html` has a Content Security Policy. Scripts can only come from the page's own files.
 - `lockNavigation` (`src/main/navigation.ts`) stops all navigation away from the page. Links go through `classifyLink` (`src/core/links.ts`). `openUrl` (`src/main/open-url.ts`) opens a web link. In a Rex pane, it runs `rex open` with the environment of the pane, so the link opens on the computer of the user, which can be a different computer. The command runs with no parent process (`ORPHAN_SCRIPT` in `src/core/open-url.ts`). If not, `rex open` finds that its parent, the mdb daemon, listens on a DevTools port, and asks the Rex app to forward that port. In other terminals, or if that command fails, it uses `shell.openExternal`, which opens your default browser. On Linux with no display, `shell.openExternal` opens nothing and gives no error. Thus `openUrl` does not call it there. If nothing opened the link, the result has `opened: false` and the problem that `rex open` wrote. Then the page copies the link address and shows a note with the problem next to the link. A different local file opens in Finder.
 - The page does not have Node access. The bridge gives it only the calls in `MdbBridge`.
+- mdb writes to a document only in `toggleTask`: one byte, and only where the file has `[ ]`, `[x]`, or `[X]`. Raw HTML in a document can have a checkbox with a `data-task` number. A click on it can only toggle the task that has that number.
 - The state files for [Program resume](#program-resume) have the text of stdin documents. Only the user can read them. An id from `--resume` names a file, so `validResumeId` refuses an id that has a path in it.
 
 ## User data

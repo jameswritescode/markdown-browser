@@ -4,6 +4,7 @@ import { loadDoc, renderStdinDoc } from "../core/render.ts";
 import { scanDocs } from "../core/scan.ts";
 import { searchDocs } from "../core/search.ts";
 import { type StdinDoc, StdinStore, docPathFor, isStdinKey } from "../core/stdin.ts";
+import { toggleTask } from "../core/task.ts";
 import type { OpenResult, ScanResult, StartOptions } from "../shared/types.ts";
 import { DocWatchers, FolderWatchers } from "./watcher.ts";
 
@@ -118,6 +119,13 @@ function registerHandlers(): void {
     const known = session.stdin.has(key);
     if (session.stdin.put(key, doc) && known) session.send("mdb:changed", key);
   });
+  ipcMain.handle(
+    "mdb:toggle-task",
+    (event, path: string, stamp: string, offset: number, checked: boolean) => {
+      sessionOf(event);
+      return toggleTask(path, stamp, offset, checked);
+    },
+  );
   // The send handlers ignore a page with no pane: they cannot answer with an error.
   const on = (channel: string, handle: (session: PageSession, ...args: never[]) => void) =>
     ipcMain.on(channel, (event: IpcMainEvent, ...args: unknown[]) => {

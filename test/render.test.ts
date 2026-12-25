@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
 import { loadDoc, renderMarkdown, renderStdinDoc } from "../src/core/render.ts";
-import { FIX } from "./helpers.ts";
+import { FIX, FIXTURES } from "./helpers.ts";
 
 const doc = renderMarkdown(readFileSync(FIX("README.md"), "utf8"), FIX("README.md"));
 
@@ -81,4 +83,64 @@ test("a stdin document renders under its key, with links from its base folder", 
   expect(rendered.html).toContain('href="usage.md"');
   expect(renderStdinDoc("stdin:abc", { ...doc, text: "# Notes\n" }).title).toBe("Notes");
   expect(renderStdinDoc("stdin:title:T", { ...doc, title: "T" }).title).toBe("T");
+});
+
+const TASKS =
+  "\uFEFF---\ntitle: T\n---\n# T é\r\n\r\n- [ ] one\r\n- [x] two\r\n  - [X] nested\r\n\r\n> 1. [ ] quoted\r\n\r\n-\r\n  [ ] late\r\n\r\n* [ ] [link](a.md) `[x]`\r\n\r\n- [ ]no space\r\n- plain [ ] item\r\n";
+
+test("gives the byte offset of each task box, and numbers the boxes", () => {
+  const r = renderMarkdown(TASKS, FIX("tasks.md"));
+  const bytes = Buffer.from(TASKS);
+  expect(r.tasks.map((at) => bytes.subarray(at - 1, at + 2).toString())).toEqual([
+    "[ ]",
+    "[x]",
+    "[X]",
+    "[ ]",
+    "[ ]",
+    "[ ]",
+  ]);
+  const boxes = [...r.html.matchAll(/<input[^>]*>/g)].map((m) => m[0]);
+  expect(boxes.map((b) => /data-task="(\d+)"/.exec(b)?.[1])).toEqual([
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+  ]);
+  expect(boxes.every((b) => /\bdisabled\b/.test(b))).toBe(true);
+  expect(r.stamp).toBeNull();
+});
+
+test("a file document has the stamp of its file, and a stdin document has no stamp and no tasks", async () => {
+  const doc = await loadDoc(FIX("README.md"));
+  if ("missing" in doc) throw new Error("missing");
+  const stats = statSync(FIX("README.md"));
+  expect(doc.stamp).toBe(`${stats.mtimeMs}:${stats.size}`);
+  expect(doc.tasks.length).toBeGreaterThan(0);
+  const stdin = renderStdinDoc("stdin:x", { text: "- [ ] a\n", title: null, base: FIXTURES });
+  expect([stdin.stamp, stdin.tasks]).toEqual([null, []]);
+});
+
+test("a file that is not UTF-8 has no stamp and no tasks, so its boxes cannot change it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mdb-render-"));
+  try {
+    // Latin-1: each accented letter is one byte, and is not valid UTF-8.
+    const file = join(dir, "latin1.md");
+    writeFileSync(file, Buffer.from("caf\xe9 na\xefve\n\n- [ ] a\n- [ ] b\n", "latin1"));
+    const doc = await loadDoc(file);
+    if ("missing" in doc) throw new Error("missing");
+    expect([doc.stamp, doc.tasks]).toEqual([null, []]);
+    expect(doc.html).toContain("task-list-item-checkbox");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a checkbox from raw HTML is not a task box", () => {
+  const source =
+    '<input class="task-list-item-checkbox" type="checkbox"> fake\n\n    code [ ] sample\n\n- <input class="task-list-item-checkbox" checked type="checkbox"> in a list [x]\n- [ ] real\n';
+  const r = renderMarkdown(source, FIX("tasks.md"));
+  expect(r.tasks).toEqual([Buffer.byteLength(source.slice(0, source.indexOf("[ ] real") + 1))]);
+  expect(r.html.match(/data-task=/g)).toHaveLength(1);
 });
