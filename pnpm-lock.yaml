@@ -176,11 +176,11 @@ importers:
         specifier: 7.0.18
         version: 7.0.18
       markdown-it:
-        specifier: 15.1.0
-        version: 15.1.0
+        specifier: 15.2.0
+        version: 15.2.0
       markdown-it-anchor:
         specifier: 10.1.0
-        version: 10.1.0(@types/markdown-it@14.2.0)(markdown-it@15.1.0)
+        version: 10.1.0(@types/markdown-it@14.2.0)(markdown-it@15.2.0)
       markdown-it-footnote:
         specifier: 4.0.0
         version: 4.0.0
@@ -1114,8 +1114,8 @@ packages:
   markdown-it-task-lists@2.1.1:
     resolution: {integrity: sha512-TxFAc76Jnhb2OUu+n3yz9RMu4CwGfaT788br6HhEDlvWfdeJcLUsxk1Hgw2yJio0OXsxv7pyIPmvECY7bMbluA==}
 
-  markdown-it@15.1.0:
-    resolution: {integrity: sha512-E6taz2PK9J4gjjLUWLEbUO3l6wnlxUMY4rD221N9SQgusthhVyumVewMFdH+qSnIvD6y4Gq5pcEpIhUCeVnsCQ==}
+  markdown-it@15.2.0:
+    resolution: {integrity: sha512-VNZbudCJJe79woBxhGjMtsUuJ3tyh+G7hG0HQRv5QpXx0CgoprqUuGsgeFPF5SjDe1IREN5OchFqx9YWVLk3NQ==}
     hasBin: true
 
   mdurl@2.1.0:
@@ -1861,9 +1861,9 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  markdown-it-anchor@10.1.0(@types/markdown-it@14.2.0)(markdown-it@15.1.0):
+  markdown-it-anchor@10.1.0(@types/markdown-it@14.2.0)(markdown-it@15.2.0):
     dependencies:
-      markdown-it: 15.1.0
+      markdown-it: 15.2.0
     optionalDependencies:
       '@types/markdown-it': 14.2.0
 
@@ -1871,7 +1871,7 @@ snapshots:
 
   markdown-it-task-lists@2.1.1: {}
 
-  markdown-it@15.1.0:
+  markdown-it@15.2.0:
     dependencies:
       argparse: 3.0.4
       entities: 8.1.0
