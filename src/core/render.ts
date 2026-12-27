@@ -90,10 +90,20 @@ function taskOffsets(source: string, body: string, lines: number[]): number[] {
   const starts = [0];
   for (const end of body.matchAll(/\r\n?|\n/g)) starts.push(end.index + end[0].length);
   const head = source.length - body.length;
-  // Only quote marks, spaces, and list markers come before the box, so the first "[" is the box.
-  return lines.map((line) =>
-    Buffer.byteLength(source.slice(0, head + body.indexOf("[", starts[line]!) + 1)),
-  );
+  let from = 0;
+  let bytes = 0;
+  return lines.map((line) => {
+    // Only quote marks, spaces, list markers, and footnote labels come before the box. A label
+    // starts with "[^" and has no "]" in it, so the first "[" after the labels is the box.
+    let at = body.indexOf("[", starts[line]!);
+    while (body[at + 1] === "^") at = body.indexOf("[", body.indexOf("]", at));
+    const to = head + at + 1;
+    // The boxes of footnotes come last, so their places can be before the place of the last box.
+    if (to < from) from = bytes = 0;
+    bytes += Buffer.byteLength(source.slice(from, to));
+    from = to;
+    return bytes;
+  });
 }
 
 function createMarkdown(): MarkdownIt {

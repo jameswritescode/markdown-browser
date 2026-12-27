@@ -144,3 +144,30 @@ test("a checkbox from raw HTML is not a task box", () => {
   expect(r.tasks).toEqual([Buffer.byteLength(source.slice(0, source.indexOf("[ ] real") + 1))]);
   expect(r.html.match(/data-task=/g)).toHaveLength(1);
 });
+
+/** The text after each task box in the page, with the byte offset that the page has for the box. */
+function taskPlaces(source: string): Record<string, number | undefined> {
+  const r = renderMarkdown(source, FIX("tasks.md"));
+  const boxes = r.html.matchAll(/<input[^>]*data-task="(\d+)"[^>]*>\s*(\w+)/g);
+  return Object.fromEntries([...boxes].map((m) => [m[2]!, r.tasks[Number(m[1])]]));
+}
+
+const boxAt = (source: string, text: string) =>
+  Buffer.byteLength(source.slice(0, source.search(new RegExp(`\\[[ xX]\\] ${text}`)) + 1));
+
+test("a task on the first line of a footnote has the place of its box, not of the footnote label", () => {
+  const source =
+    "é[^a] [^[x] [^c]\n\n[^a]: - [ ] first\n    - [x] second\n\n[^[x]: - [x] label\n\n- [ ] body\n\n[^c]: Text.\n\n    - [X] later\n";
+  expect(taskPlaces(source)).toEqual(
+    Object.fromEntries(
+      ["first", "second", "label", "body", "later"].map((text) => [text, boxAt(source, text)]),
+    ),
+  );
+});
+
+test("a task in a loose list has the place of its box", () => {
+  const source = "- [ ] one\n\n  More text [x] here.\n\n- [x] two\n\n1. [ ] three\n";
+  expect(taskPlaces(source)).toEqual(
+    Object.fromEntries(["one", "two", "three"].map((text) => [text, boxAt(source, text)])),
+  );
+});
