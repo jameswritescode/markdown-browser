@@ -71,6 +71,7 @@ The page is a plain DOM app. It does not use a framework. esbuild bundles `src/p
 | `reader.ts`             | The document: outline, find, history, live reload, links, task boxes, the status line, and the scroll keys.   |
 | `find.ts`, `history.ts` | Find matches in text, and back and forward history.                                                           |
 | `copy-code.ts`          | The copy button on code blocks.                                                                               |
+| `legend.ts`             | Reads the legend of a diagram from its comments and its classes.                                              |
 | `style.css`             | All the styles. The colors come from CSS variables that `src/core/theme.ts` makes from the terminal colors.   |
 
 ### Tabs
@@ -100,7 +101,7 @@ Many finders and readers can exist at the same time. Thus they obey these rules:
    3. The frontmatter becomes a property list at the top.
    4. sanitize-html removes unsafe HTML. Relative image paths become `file://` URLs.
    5. The result is a `RenderedDoc`: the path, the title, the HTML, the outline, the stamp of the file, and the place of each task box. Read [Task lists](#task-lists).
-3. The reader puts the HTML in the page. Then it draws each Mermaid block with Pele, adds the copy buttons, makes the outline, and goes to the anchor or the heading.
+3. The reader puts the HTML in the page. Then it draws each Mermaid block with Pele, adds the legend from the `%% legend:` comments, adds the copy buttons, makes the outline, and goes to the anchor or the heading.
 
 The title comes from `titleOf` (`src/core/scan.ts`): the frontmatter `title`, else the first level-1 heading, else the file name. The finder rows and the tab labels use the same title.
 

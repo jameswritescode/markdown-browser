@@ -124,6 +124,7 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 | `sessions.test.ts`     | Two pages in one process: start options, stdin documents, and quit.               |
 | `snapshot.test.ts`     | A snapshot of the tabs, a restore into a new page, and a start with a snapshot.   |
 | `copy-code.test.ts`    | The copy button of a code block.                                                  |
+| `legend.test.ts`       | The legend below a diagram, and a legend name that is not correct.                |
 | `wide.test.ts`         | The layout in a wide window.                                                      |
 | `showcase.test.ts`     | `docs/showcase.md`: diagrams, images, alerts, and code, with screenshots.         |
 

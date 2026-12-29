@@ -132,7 +132,18 @@ If you delete the file, mdb shows "This file no longer exists". Press `esc` to g
 
 ### Diagrams
 
-mdb uses Pele to draw Mermaid diagrams. Pele uses the colors of your terminal. Pele ignores `%%{init}%%` theme settings in a diagram. In a flowchart, you can set the colors of nodes and lines with `style`, `classDef` and `class`, and `linkStyle`.
+mdb uses Pele to draw Mermaid diagrams. Pele uses the colors of your terminal. Pele ignores `%%{init}%%` theme settings in a diagram. In a flowchart, you can set the colors of nodes and lines with `style`, `classDef` and `class`, and `linkStyle`. State, class, entity relationship, block, and requirement diagrams also accept `classDef`.
+
+To show what the colors mean, add a legend. Write one comment line for each color:
+
+```text
+flowchart LR
+  %% legend: risk = Can fail
+  A[Request] --> B[Database]:::risk
+  classDef risk fill:#e45756,color:#fff
+```
+
+mdb shows the legend below the diagram. The name before `=` is a `classDef` class of the diagram, or a color such as `#e45756`. Use a color for a line that has a `linkStyle`, and in diagrams that have no classes, such as a sequence diagram. If the name is not a class or a color, mdb shows a message below the diagram. Other Mermaid tools ignore these comments, so they show the diagram without the legend.
 
 If a diagram has an error, mdb shows the diagram text and the error message.
 

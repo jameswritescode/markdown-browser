@@ -1,4 +1,4 @@
-import { mount, parse } from "pele";
+import { type DiagramModel, mount, parse } from "pele";
 import { findHeading } from "../core/heading.ts";
 import type { HistorySnapshot, OutlineItem, RenderedDoc, ToggleResult } from "../shared/types.ts";
 import { addCopyButtons } from "./copy-code.ts";
@@ -6,6 +6,7 @@ import { el } from "./dom.ts";
 import { findMatches, stepMatch } from "./find.ts";
 import { isStdinKey } from "../shared/stdin-key.ts";
 import { History } from "./history.ts";
+import { legendOf } from "./legend.ts";
 
 interface ReaderEntry {
   path: string;
@@ -184,15 +185,39 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     return true;
   };
 
+  const legendNodes = (source: string, model: DiagramModel) => {
+    const items = legendOf(source, model, (value) => CSS.supports("color", value));
+    const list = el("ul", "diagram-legend");
+    const errors: HTMLElement[] = [];
+    for (const { label, swatch, unknown } of items) {
+      if (!swatch) {
+        const message = `Legend error: "${unknown}" is not a class or a color in this diagram`;
+        errors.push(el("p", "diagram-error", message));
+        continue;
+      }
+      const box = el("span", "swatch");
+      for (const [property, value] of Object.entries(swatch))
+        box.style.setProperty(property, value);
+      const item = el("li");
+      item.append(box, label);
+      list.append(item);
+    }
+    return list.childElementCount ? [list, ...errors] : errors;
+  };
+
   const renderDiagrams = () => {
     for (const block of article.querySelectorAll<HTMLElement>("pre.mermaid")) {
       const source = block.textContent ?? "";
       const figure = el("div", "diagram");
       block.replaceWith(figure);
       try {
-        parse(source);
-        mount(figure, source);
-        if (!figure.querySelector("svg")) throw new Error("no diagram was drawn");
+        const model = parse(source);
+        // Pele draws again when the width changes, and it replaces all that is in its element.
+        const canvas = el("div");
+        figure.append(canvas);
+        mount(canvas, source);
+        if (!canvas.querySelector("svg")) throw new Error("no diagram was drawn");
+        figure.append(...legendNodes(source, model));
       } catch (error) {
         const fallback = el("pre");
         fallback.append(el("code", undefined, source));

@@ -26,6 +26,7 @@ test("the showcase document draws its diagrams, images, alerts, and code", async
       "ok",
       "ok",
       "ok",
+      "ok",
       "FAILED: mdb shows the diagram text and the error message: / Diagram error: Parse error on line 2:\n  A -->\n-------^\nExpecting 'NODE_STRING', ",
     ]);
   expect(
