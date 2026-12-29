@@ -756,12 +756,44 @@ mark.hit {
   height: auto;
 }
 
+.markdown-body .diagram-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 4px 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.markdown-body .diagram-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.markdown-body .diagram-legend .swatch {
+  flex: none;
+  box-sizing: border-box;
+  width: 22px;
+  height: 14px;
+  border: 1px solid var(--pele-border);
+  border-radius: 3px;
+  background-color: var(--pele-surface);
+}
+
 .markdown-body .diagram-error {
   margin: -8px 0 0;
   white-space: pre-wrap;
   font-family: var(--font-mono);
   font-size: 13px;
   color: var(--caution);
+}
+
+.markdown-body .diagram:not(.failed) .diagram-error {
+  margin: 8px 0 0 8px;
 }
 
 /* Syntax highlighting from terminal colours */

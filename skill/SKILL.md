@@ -115,8 +115,14 @@ flowchart LR
 ```
 
 - Use `style`, `classDef` with `class`, and `linkStyle`.
-- Use styles only in `flowchart` (or `graph`) diagrams. Other diagram types, such as
-  `sequenceDiagram`, do not accept these lines, and mdb shows an error instead of the diagram.
+- Use `style` and `linkStyle` only in `flowchart` (or `graph`) diagrams. State, class, entity
+  relationship, block, and requirement diagrams also accept `classDef`. Other diagram types,
+  such as `sequenceDiagram`, do not accept these lines, and mdb shows an error instead of the
+  diagram.
+- When a color has a meaning, add a legend. Write one comment line for each color in the
+  diagram: `%% legend: risk = Can fail`. The name before `=` is a `classDef` class, or a color
+  such as `#e45756` for a `linkStyle` line or a `rect` in a sequence diagram. mdb shows the
+  legend below the diagram. Other tools, such as GitHub, do not show it.
 - Charts, such as `pie`, get their colors from mdb. You cannot change these colors.
 - Do not use `%%{init}%%`. mdb ignores it.
 - Use color only to show what is important, for example the changed part, the risk, or the

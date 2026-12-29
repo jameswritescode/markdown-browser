@@ -245,6 +245,22 @@ flowchart LR
   reader -- esc --> finder
 ```
 
+### Flowchart with a legend
+
+```mermaid
+flowchart LR
+  %% legend: changed = Changed in this release
+  %% legend: risk = Can fail
+  %% legend: #54a24b = Fast path
+  request[Request] --> cache[Cache]:::changed
+  cache --> reply[Reply]
+  cache --> database[(Database)]:::risk
+  database --> reply
+  classDef changed stroke:#4c78a8,stroke-width:3px,stroke-dasharray:5 5
+  classDef risk fill:#e45756,color:#fff
+  linkStyle 1 stroke:#54a24b,stroke-width:2px
+```
+
 ### Sequence diagram
 
 ```mermaid
