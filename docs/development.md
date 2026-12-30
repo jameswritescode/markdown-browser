@@ -55,7 +55,9 @@ This install uses the code in your copy of the repository. The `mdb` command run
    pnpm add -g "$PWD"
    ```
 
-After you change the code or get new commits, run `pnpm build` again. You do not need to install again. If the dependencies change, run `pnpm install` before `pnpm build`.
+After you change the code or get new commits, run `pnpm build` again. If the dependencies change, run `pnpm install` before `pnpm build`.
+
+Usually, you do not need to install again. But if the `bin` path in `package.json` changes, the `mdb` command stops with `Cannot find module`. Run `pnpm add -g "$PWD"` again to correct it.
 
 ## Dependency updates
 
