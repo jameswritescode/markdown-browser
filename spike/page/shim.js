@@ -74,11 +74,26 @@
     // The right-click menu of Electron sends this. The spike has no menu.
     onCommentRequest: () => () => {},
     reveal: (path) => tell("reveal", path),
-    // tgk sends what the page copies to the terminal (RendererEvent::Clipboard).
-    copy: (text) => void navigator.clipboard.writeText(text).catch(() => tell("copy", text)),
+    // The host gives the text to the terminal, which has the clipboard of the user.
+    copy: (text) => tell("copy", text),
     ready: () => tell("ready"),
     quit: () => tell("quit"),
   };
+
+  // The main process of mdb does this for cmd+c. tgk does ctrl+c itself.
+  const selected = () => {
+    const field = document.activeElement;
+    return typeof field?.selectionStart === "number"
+      ? field.value.slice(field.selectionStart, field.selectionEnd)
+      : String(getSelection());
+  };
+  window.addEventListener("keydown", (event) => {
+    if (!event.metaKey || event.key !== "c") return;
+    // Ladybird can also copy for cmd+c, but the key of its copy command depends on the platform.
+    event.preventDefault();
+    const text = selected();
+    if (text) window.mdb.copy(text);
+  });
 
   window.addEventListener("error", (event) => console.error("page error:", event.message));
   window.addEventListener("unhandledrejection", (event) =>

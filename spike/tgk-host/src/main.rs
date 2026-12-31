@@ -260,7 +260,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                             log.line("page quit");
                             return Ok(());
                         }
-                        Some("copy") => log.line("copy without the clipboard of the page"),
+                        // tgk writes the text of this event to the terminal as OSC 52, in order
+                        // with its frames, and shows a note.
+                        Some("copy") => {
+                            let text = message.get("args").and_then(|args| args.at(0));
+                            if let Some(text) = text.and_then(Json::as_str) {
+                                events.send(RendererEvent::Clipboard(text.to_owned()));
+                            }
+                        }
                         Some(method) => {
                             if method == "ready" {
                                 log.line("page ready");
