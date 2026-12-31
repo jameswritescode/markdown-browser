@@ -23,9 +23,10 @@ To learn how mdb works, read [mdb architecture](architecture.md).
 3. Build and start mdb from the repository:
 
    ```sh
-   pnpm build
-   node bin/mdb test/fixtures/docs
+   pnpm live test/fixtures/docs
    ```
+
+   This mdb has its own state, so the mdb panes that you have open do not change. Read [Live checks](testing.md#live-checks).
 
 The `dist/` folder is not in git. `pnpm build` makes it.
 

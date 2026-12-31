@@ -383,7 +383,7 @@ mdb uses one background process for all the mdb panes that you open. This proces
 - After you install a new version of mdb, the next `mdb` command moves all open panes to the new version. The panes keep their tabs, their history, and the scroll position.
 - If the daemon stops because of an error, the panes start it again and keep their tabs. If it stops 3 times in 60 seconds, the panes close and show an error.
 
-To use a separate process for each pane, as in mdb 0.2, set `MDB_DAEMON=0`. A new pane that mdb opens gets this setting too.
+To use a separate process for each pane, as in mdb 0.2, set `MDB_DAEMON=0`. A new pane that mdb opens gets this setting too. It also gets `XDG_STATE_HOME`, if you set it.
 
 ## When the terminal starts again
 

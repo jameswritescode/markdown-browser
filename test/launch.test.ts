@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { beforeAll, expect, test, vi } from "vitest";
 import {
   chooseAction,
   pixelEnv,
@@ -15,6 +15,11 @@ import {
 } from "../src/cli/launch.ts";
 import type { InstanceInfo } from "../src/core/registry.ts";
 import type { Launch } from "../src/shared/types.ts";
+
+beforeAll(() => {
+  vi.stubEnv("XDG_STATE_HOME", undefined);
+  vi.stubEnv("MDB_DAEMON", undefined);
+});
 
 const launch = (over: Partial<Launch> = {}, openPath: string | null = "/d/a.md"): Launch => ({
   start: {
@@ -108,6 +113,24 @@ test("with MDB_DAEMON=0, the split command gives MDB_DAEMON=0 to the new pane", 
     "m",
     "/d/a.md",
   ]);
+});
+
+test("the split command gives the state folder of this mdb to the new pane", () => {
+  const command = (env: NodeJS.ProcessEnv) => splitCommand("n", "m", launch(), null, null, env);
+  expect(command({ XDG_STATE_HOME: "/s", MDB_DAEMON: "0" })).toEqual([
+    "/usr/bin/env",
+    "MDB_DAEMON=0",
+    "XDG_STATE_HOME=/s",
+    "n",
+    "m",
+    "/d/a.md",
+  ]);
+  expect(command({ XDG_STATE_HOME: "/s" }).slice(0, 2)).toEqual([
+    "/usr/bin/env",
+    "XDG_STATE_HOME=/s",
+  ]);
+  // mdb ignores a relative folder, so the new pane does not get it.
+  expect(command({ XDG_STATE_HOME: "s" })).toEqual(["n", "m", "/d/a.md"]);
 });
 
 test("the split command starts this mdb with the same options and the tab", () => {

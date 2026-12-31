@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { basename, isAbsolute } from "node:path";
 import { type InstanceInfo, PROTOCOL } from "../core/registry.ts";
 import type { WaitingInfo } from "../core/waiting.ts";
 import type { Direction, Launch, Render } from "../shared/types.ts";
@@ -36,7 +36,11 @@ export function splitCommand(
 ): string[] {
   const { start } = launch;
   // The terminal starts the new pane with its own environment, not with the environment of this CLI.
-  const command = env.MDB_DAEMON === "0" ? ["/usr/bin/env", "MDB_DAEMON=0"] : [];
+  const variables: string[] = [];
+  if (env.MDB_DAEMON === "0") variables.push("MDB_DAEMON=0");
+  if (env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME))
+    variables.push(`XDG_STATE_HOME=${env.XDG_STATE_HOME}`);
+  const command = variables.length ? ["/usr/bin/env", ...variables] : [];
   command.push(node, bin, start.openPath ?? start.root);
   if (waitToken) command.push(`--wait-token=${waitToken}`);
   if (start.background === "solid") command.push("--solid");
