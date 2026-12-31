@@ -360,9 +360,9 @@ mdb draws the page as images, and sends each frame to the terminal. Three settin
 
 An option has priority over its environment variable.
 
-- `shared` sends frames through shared memory. It is the fastest.
+- `shared` sends frames through shared memory. It is the fastest in most terminals.
 - `file` sends frames as files.
-- `inline` sends frames in the escape codes. It is the slowest, but all terminals with graphics support it.
+- `inline` sends frames in the escape codes. It is the slowest in most terminals, but all terminals with graphics support it.
 
 `--present` sets what mdb sends for a new frame:
 
@@ -370,7 +370,7 @@ An option has priority over its environment variable.
 - `patched` sends only the parts of the frame that changed.
 - `animation` sends the frame as a frame of a kitty animation. If the terminal cannot edit animation frames, mdb uses a different method.
 
-In Rex, the default for `--fps` is `60`. More frames can make Rex lag when the Rex app connects over a network.
+In Rex, the default for `--fps` is `60`. More frames can make Rex lag when the Rex app connects over a network. In Rex, the default for `--frames` is `inline`, because Rex is faster with `inline` than with `shared`.
 
 When mdb opens a new pane, it gives these settings to the mdb in the new pane.
 

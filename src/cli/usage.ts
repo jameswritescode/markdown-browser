@@ -29,7 +29,7 @@ tab's mdb pane if there is one, and opens a new pane if there is not. If a tab a
 shows the document, mdb goes to that tab. A folder opens its file list in a new tab.
 
 MDB_FPS, MDB_FRAMES, and MDB_PRESENT set --fps, --frames, and --present. In Rex, the
-default fps is 60.
+default fps is 60, and the default frames value is inline.
 
 One background process (the mdb daemon) shows all mdb panes. MDB_DAEMON=0 gives this
 pane its own process.

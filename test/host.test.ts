@@ -3,10 +3,10 @@ import { findHost, withDefaults } from "../src/cli/host.ts";
 
 const REX = { REX_SESSION: "session:S", REX_BLOCK: "block:B" };
 
-test("in Rex, the host is Rex: at most 60 frames each second, and pixel chooses the rest", () => {
+test("in Rex, the host is Rex: at most 60 frames each second, sent in the escape codes", () => {
   const host = findHost(REX);
   expect(host.terminal?.name).toBe("rex");
-  expect(host.render).toEqual({ fps: 60, frames: null, present: null });
+  expect(host.render).toEqual({ fps: 60, frames: "inline", present: null });
 });
 
 const HERDR = { HERDR_PANE_ID: "w1:p2", HERDR_TAB_ID: "w1:t1" };
@@ -36,4 +36,13 @@ test("options that the user gives win over the defaults of the host", () => {
       { fps: 60, frames: null, present: null },
     ),
   ).toEqual({ fps: 120, frames: null, present: "full" });
+});
+
+test("in Rex, --frames shared wins over the inline default", () => {
+  const { render } = findHost(REX);
+  expect(withDefaults({ fps: null, frames: "shared", present: null }, render)).toEqual({
+    fps: 60,
+    frames: "shared",
+    present: null,
+  });
 });
