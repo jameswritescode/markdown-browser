@@ -15,34 +15,35 @@ The spike changes no file in `src/`.
 ## Build
 
 1. Run `pnpm install` in the worktree.
-2. Run `node spike/build.mjs`.
-3. Run `cargo build --release` in `spike/tgk-host`.
-4. Download the tgk 0.2.0 release for your platform from the tgk releases page, and unpack it. Do not install it.
+2. Run `pnpm build`. This builds the mdb command.
+3. Run `node spike/build.mjs`. This builds the page and the sidecar.
+4. Run `cargo build --release` in `spike/tgk-host`.
+5. Download the tgk 0.2.0 release for your platform from the tgk releases page, and unpack it. Do not install it. Copy its folder `libexec/tgk/runtime` to `spike/runtime`. The file `spike/runtime/manifest.json` must exist. git ignores this folder.
 
 The crate uses the git tag `v0.2.0` of tgk. The Ladybird runtime of release 0.2.0 is the only runtime that has a download. crates.io has only tgk 0.2.1.
 
 ## Run
 
-Run the host in a terminal that has the kitty graphics protocol:
+Set `MDB_ENGINE=tgk`, and run the mdb command of this worktree in a terminal that has the kitty graphics protocol:
 
 ```sh
-TGK_LADYBIRD_HOST=<tgk folder>/libexec/tgk/runtime/Ladybird.app/Contents/MacOS/tgk-ladybird-host \
-XDG_STATE_HOME=<a folder for the test> \
-spike/tgk-host/target/release/mdb-tgk-host docs/showcase.md
+MDB_ENGINE=tgk XDG_STATE_HOME=<a folder for the test> node bin/mdb docs/showcase.md
 ```
 
-The arguments are the arguments of `mdb` for a file or a folder. Press `ctrl+q` to quit.
+Without `MDB_ENGINE=tgk`, mdb is the same as before. The mdb command does its usual work: it reads the arguments, it waits for the pane, and it opens a new pane for `--split` or for a command that has no terminal. The new pane also uses the tgk engine. Then the command starts the host in place of the daemon and Electron. Press `ctrl+q` to quit.
+
+`--frames shared|file|inline` selects how tgk sends the frames. `--fps` sets the most frames in each second.
 
 Environment variables:
 
-| Variable              | Use                                                                     |
-| --------------------- | ----------------------------------------------------------------------- |
-| `TGK_LADYBIRD_HOST`   | The path of `tgk-ladybird-host`. It is necessary.                       |
-| `MDB_SPIKE_TRANSPORT` | `shm`, `file`, or `inline`. Without it, tgk selects the transport.      |
-| `MDB_SPIKE_TRACE`     | A file for the trace of tgk.                                            |
-| `MDB_SPIKE_DEBUG`     | A folder for `host.log`, `sidecar.log`, `ladybird.log`, and the socket. |
-| `MDB_SPIKE_BUILD`     | The folder of the build. The default is `spike/build`.                  |
-| `MDB_SPIKE_NO_CSP`    | Set it to `1` for `build.mjs` to remove the content security policy.    |
+| Variable            | Use                                                                             |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `MDB_ENGINE`        | `tgk` selects this engine. Each other value selects pixel and Electron.         |
+| `MDB_TGK_HOST`      | The path of `mdb-tgk-host`. The default is the build in `spike/tgk-host`.       |
+| `TGK_LADYBIRD_HOST` | The path of `tgk-ladybird-host`. The default is the runtime in `spike/runtime`. |
+| `MDB_SPIKE_TRACE`   | A file for the trace of tgk.                                                    |
+| `MDB_SPIKE_DEBUG`   | A folder for `host.log`, `sidecar.log`, `ladybird.log`, and the socket.         |
+| `MDB_SPIKE_NO_CSP`  | Set it to `1` for `build.mjs` to remove the content security policy.            |
 
 With `MDB_SPIKE_DEBUG=<folder>`:
 
@@ -50,6 +51,8 @@ With `MDB_SPIKE_DEBUG=<folder>`:
 python3 spike/tools/ctl.py <folder> eval 'document.title'
 python3 spike/tools/ctl.py <folder> shot page.png
 ```
+
+You can also start the host directly, with the arguments of `mdb` for a file or a folder. Then set `TGK_LADYBIRD_HOST`.
 
 ## What works
 
@@ -63,7 +66,9 @@ The file list and its filter, a document, links between documents, history, the 
 - **Clipboard.** `navigator.clipboard` fails in the page. The host only writes a line to the log for a copy.
 - **Right-click menu.** The page gets the `contextmenu` event, but there is no menu.
 - **Links to the web.** `openExternal` uses `rex open` only. Without Rex, it does nothing.
-- **Panes, the daemon, and resume.** There is no `--new`, no control socket, no registry, and no shared daemon. Each pane has its own Ladybird and its own sidecar.
+- **Documents from a different mdb command.** The pane has no record and no control socket. A later `mdb <file>` command does not find the pane, and opens a new pane. The command that opens a new pane waits 15 seconds, and then says that mdb did not start.
+- **Stdin.** `mdb -` stops with a message.
+- **The daemon and resume.** Each pane has its own Ladybird and its own sidecar. The terminal cannot start the pane again.
 - **Terminal title.** The host writes the title directly to the terminal. tgk has no call for it, and the bytes can go into the middle of a frame.
 - **Change of terminal colors.** The spike reads the colors one time, before tgk starts.
 - **Linux, and macOS before 15.** Not tested. The runtime has builds for macOS arm64 and Linux x86-64 only.

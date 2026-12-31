@@ -17,7 +17,12 @@ import { type StdinDoc, StdinStore, docPathFor, isStdinKey } from "../../src/cor
 import { toggleTask } from "../../src/core/task.ts";
 import { terminalTitle } from "../../src/core/terminal-title.ts";
 import { CommentsWatcher, DocWatchers, FolderWatchers } from "../../src/main/watcher.ts";
-import type { CommentChange, OpenResult, ScanResult } from "../../src/shared/types.ts";
+import type {
+  CommentChange,
+  OpenResult,
+  ScanResult,
+  StartOptions,
+} from "../../src/shared/types.ts";
 
 const NO_STDIN_COMMENTS = "no comments on piped documents";
 
@@ -27,14 +32,21 @@ function send(message: unknown): void {
 
 const emit = (event: string, ...args: unknown[]) => send({ event, args });
 
-const parsed = parseArgs(process.argv.slice(2), process.cwd(), process.env);
-if ("error" in parsed) {
-  process.stderr.write(`${parsed.error}\n`);
-  process.exit(2);
+/** The start options: the JSON that the mdb CLI gives, or the arguments of `mdb` for a direct run. */
+function startOptions(): StartOptions {
+  const first = process.argv[2];
+  if (first?.startsWith("{")) return JSON.parse(first) as StartOptions;
+  const parsed = parseArgs(process.argv.slice(2), process.cwd(), process.env);
+  if ("error" in parsed) {
+    process.stderr.write(`${parsed.error}\n`);
+    process.exit(2);
+  }
+  return parsed.start;
 }
+
 // Ladybird paints its own color under a transparent page, and tgk has no way to show the
 // terminal through the page. Thus the page is always solid, with the background of the terminal.
-const start = { ...parsed.start, background: "solid" as const };
+const start: StartOptions = { ...startOptions(), background: "solid" };
 
 const scans = new Map<string, Promise<ScanResult>>();
 const stdin = new StdinStore();

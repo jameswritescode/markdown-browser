@@ -1,11 +1,15 @@
 //! The host of the tgk spike: it shows the mdb page in the terminal with tgk and Ladybird, and
 //! passes the calls of the page to the Node sidecar.
 //!
-//! Usage: mdb-tgk-host [mdb arguments]
+//! Usage: mdb-tgk-host <start options as JSON> | [mdb arguments]
+//!
+//! The mdb CLI starts this program when `MDB_ENGINE=tgk`, with the start options as JSON.
 //!
 //! Environment:
 //! - `MDB_SPIKE_BUILD`: the folder that `node spike/build.mjs` made.
-//! - `MDB_SPIKE_TRANSPORT`: `shm`, `file`, or `inline`. The default is the choice of tgk.
+//! - `MDB_TGK_NODE`: the Node program for the sidecar. The default is `node`.
+//! - `MDB_TGK_TRANSPORT`: `shared`, `file`, or `inline`. The default is the choice of tgk.
+//! - `MDB_TGK_FPS`: the most frames in each second. The default is 60.
 //! - `MDB_SPIKE_TRACE`: a file for the frame trace of tgk.
 //! - `MDB_SPIKE_DEBUG`: a folder for the log, and for the control socket that the tests use.
 
@@ -111,7 +115,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let log = Log { file: open_log("host.log").map(|file| Arc::new(Mutex::new(file))), started };
 
     // The sidecar does the work of the Electron main process.
-    let mut sidecar = Command::new("node")
+    let node = std::env::var_os("MDB_TGK_NODE").unwrap_or("node".into());
+    let mut sidecar = Command::new(node)
         .arg(build.join("sidecar.cjs"))
         .args(std::env::args_os().skip(1))
         .stdin(Stdio::piped())
@@ -139,14 +144,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     page.navigate(&url)?;
     log.line("ladybird host started");
 
-    let transport = match std::env::var("MDB_SPIKE_TRANSPORT").as_deref() {
-        Ok("shm") => Some(Transport::SharedMemory),
+    let transport = std::env::var("MDB_TGK_TRANSPORT").or(std::env::var("MDB_SPIKE_TRANSPORT"));
+    let transport = match transport.as_deref() {
+        Ok("shared" | "shm") => Some(Transport::SharedMemory),
         Ok("file") => Some(Transport::TempFile),
         Ok("inline") => Some(Transport::Inline),
         _ => None,
     };
+    let fps = std::env::var("MDB_TGK_FPS").ok().and_then(|fps| fps.parse::<f64>().ok());
     let options = Options::default()
         .transport(transport)
+        .max_fps(fps.unwrap_or(60.0))
         .trace(std::env::var_os("MDB_SPIKE_TRACE").map(PathBuf::from));
     let mut app = App::open(options)?;
     let surface = app.add_surface(
