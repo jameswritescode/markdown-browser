@@ -112,6 +112,7 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 | File                      | What it tests                                                                     |
 | ------------------------- | --------------------------------------------------------------------------------- |
 | `reader.test.ts`          | The outline, a diagram, links, the history keys, a narrow window, and navigation. |
+| `keep-place.test.ts`      | The text stays in place when the outline or the width of the document changes.    |
 | `find.test.ts`            | The reader scroll keys, and find in the document.                                 |
 | `finder.test.ts`          | The file list, the filter, text search, the mouse, and keys without the focus.    |
 | `finder-files.test.ts`    | An empty folder, and files that are added or removed.                             |
