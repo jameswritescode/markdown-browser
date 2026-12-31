@@ -36,7 +36,7 @@ Read these documents before you change code:
 | `pnpm smoke [path]` | Runs one smoke test on a file or folder, and prints the result. |
 | `pnpm smoke:linux`  | Installs mdb on Linux in a container, and runs the smoke test.  |
 | `pnpm stress`       | Crashes and upgrades the mdb daemon of 6 panes, 6 times.        |
-| `node bin/mdb …`    | Runs your copy of mdb. Run `pnpm build` first.                  |
+| `pnpm live …`       | Builds, then runs your copy of mdb with its own state.          |
 
 Before you commit, these must pass:
 
@@ -66,7 +66,8 @@ Run `pnpm smoke:linux` too when you change how mdb starts Electron, or the packa
 
 - **Write the test first.** For logic, write a unit test. For page behavior, write a page test in `test/page/`. Run it, and see it fail for the correct reason before you change the code. [docs/testing.md](docs/testing.md) tells you how.
 - **Look at the page.** After a page change, look at the screenshots in `build/page/`. An `expect` value does not show if the page looks wrong.
-- **Check terminal behavior live.** The page tests do not use the terminal. For panes, the control socket, terminal keys, and the right-click menu, test by hand with `node bin/mdb`. After `pnpm build`, the next `mdb` command moves the open panes to the new build. Close only the panes that you opened, and do not stop the mdb daemon: it shows the panes of other sessions too.
+- **Check terminal behavior live.** The page tests do not use the terminal. For panes, the control socket, terminal keys, and the right-click menu, test by hand with `pnpm live`. It takes the arguments of `mdb`, for example `pnpm live docs/showcase.md --new`. After you change the code, use `--new`: only a new pane moves the open panes of `pnpm live` to the new build.
+- **Do not run your copy of mdb with the state of the user.** `pnpm live` gives each worktree its own state folder and its own daemon. If you run `node bin/mdb` without a separate `XDG_STATE_HOME`, a new pane moves all the open panes of the user to your build. Close only the panes that you opened. Do not stop the mdb daemon of the user: it shows the panes of other sessions too.
 - **Keep the layers apart.**
   - `src/core` has no Electron and no DOM imports. The CLI and the main process both use it.
   - `src/page` has no Node access. It uses only the `window.mdb` bridge (`MdbBridge` in `src/shared/types.ts`).

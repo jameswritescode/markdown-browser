@@ -29,6 +29,7 @@
     "format:check": "oxfmt --check",
     "build": "node scripts/build.mjs",
     "prepack": "pnpm build",
+    "live": "pnpm build && node scripts/live.mjs",
     "smoke": "pnpm build && node --no-warnings scripts/smoke.mjs",
     "smoke:linux": "pnpm build && scripts/linux.sh",
     "stress": "pnpm build && node --no-warnings scripts/stress.mjs",

@@ -8,7 +8,7 @@ This document tells you how to test a change to mdb. It is for people and for co
 | Page tests  | `pnpm test:page`          | The real page and the real IPC, in an offscreen Electron window.             |
 | Smoke tests | `pnpm test:smoke`         | The real app in a pseudo-terminal: it starts, draws, and writes no errors.   |
 | Linux smoke | `pnpm smoke:linux [file]` | The smoke test on Linux, in a container, with mdb installed from a package.  |
-| Live checks | `node bin/mdb …`          | The parts that need a real terminal: panes, terminal keys, and the drawing.  |
+| Live checks | `pnpm live …`             | The parts that need a real terminal: panes, terminal keys, and the drawing.  |
 
 Before you commit, run all of these commands. They must pass:
 
@@ -177,24 +177,28 @@ Use `--panes <n>` and `--rounds <n>` to change the numbers, for example `node --
 
 ## Live checks
 
-Some parts work only in a real terminal: panes, the control socket, the terminal keys, and the right-click menu. Do these checks by hand in cmux, Ghostty, Rex, or herdr. Use the code in your copy, not the installed `mdb`:
+Some parts work only in a real terminal: panes, the control socket, the terminal keys, and the right-click menu. Do these checks by hand in cmux, Ghostty, Rex, or herdr. Use `pnpm live`, not the installed `mdb`:
 
 ```sh
-node bin/mdb docs/showcase.md --split right --new
-node bin/mdb docs/usage.md                # opened … in a tab in the mdb pane
-node bin/mdb docs/showcase.md --heading tables   # switched to …
-node bin/mdb README.md --replace          # showing … in the mdb pane
-node bin/mdb docs                         # opened the file list of docs in a tab …
-printf '# One\n' | node bin/mdb --title Check   # opened Check in a tab …
-printf '# Two\n' | node bin/mdb --title Check   # updated Check in the mdb pane
-node bin/mdb - </dev/null                 # mdb: stdin is empty
+pnpm live docs/showcase.md --split right --new
+pnpm live docs/usage.md                         # opened … in a tab in the mdb pane
+pnpm live docs/showcase.md --heading tables     # switched to …
+pnpm live README.md --replace                   # showing … in the mdb pane
+pnpm live docs                                  # opened the file list of docs in a tab …
+printf '# One\n' | pnpm live --title Check      # opened Check in a tab …
+printf '# Two\n' | pnpm live --title Check      # updated Check in the mdb pane
+pnpm live - </dev/null                          # mdb: stdin is empty
 ```
 
-To check a pipe into mdb in the current pane, run `printf '# Hi\n' | node bin/mdb` in a shell pane, and make sure that the keys work. `cmux send-key` does not reach mdb. To quit mdb from a script, send the raw byte: `cmux send --surface <surface> $'\x03'`.
+`pnpm live` builds mdb, and then runs your copy with the arguments that you give. Each worktree gets its own state folder, `/tmp/mdb-live-<user id>-<hash>`, and thus its own daemon, tabs, and comments. It never uses the daemon that shows your other panes. The path is short, because the path of a socket has a limit of approximately 100 characters.
 
-To check the daemon, open two or more panes. Then make sure that one Electron shows all the panes (`pgrep -fl daemon.sock`), that `ctrl+q` closes only its own pane, that the daemon quits about 15 seconds after the last pane closes, that the panes come back with their tabs after `kill -9` of the daemon, and that an upgrade moves the panes. To check an upgrade, run `pnpm build` (or `touch dist/main/main.js`), and then open one more pane. Do not stop the daemon with `kill` if it shows panes that you did not open: use a separate state folder (`XDG_STATE_HOME`) for such tests. The daemon writes to `~/.local/state/mdb/daemon.log`.
+Do not run `node bin/mdb` with your usual state: when it starts a new pane, the daemon moves all your open panes to the build of the worktree.
 
-Run `pnpm build` before these commands. The daemon moves the open panes to your new build when the next `mdb` command runs. With `MDB_DAEMON=0`, an mdb that is already open uses its old code: quit it with `ctrl+q`, or open a new pane with `--new`.
+To check a pipe into mdb in the current pane, run `printf '# Hi\n' | pnpm live` in a shell pane, and make sure that the keys work. `cmux send-key` does not reach mdb. To quit mdb from a script, send the raw byte: `cmux send --surface <surface> $'\x03'`.
+
+To check the daemon, open two or more panes. Then make sure that one Electron shows all the panes (`pgrep -fl daemon.sock`), that `ctrl+q` closes only its own pane, that the daemon quits about 15 seconds after the last pane closes, that the panes come back with their tabs after `kill -9` of the daemon, and that an upgrade moves the panes. To check an upgrade, run `pnpm build` (or `touch dist/main/main.js`), and then open one more pane. Stop only the daemon of `pnpm live`: its process has your live state folder in its command. Its log is `mdb/daemon.log` in that folder.
+
+After you change the code, add `--new`: the daemon of `pnpm live` moves its open panes to your new build only when a new pane starts. A document that opens in an open pane shows with the old code. With `MDB_DAEMON=0`, an mdb that is already open uses its old code: quit it with `ctrl+q`, or open a new pane with `--new`.
 
 In cmux, an agent can find and close the test pane:
 
@@ -219,14 +223,15 @@ herdr pane close <pane_id>
 
 Do not close panes that you did not open.
 
-To check comments, open a document, select text, and press `c`. Also use **Comment** in the right-click menu: the page tests do not have that menu. Then run `node bin/mdb comments` and `node bin/mdb comments reply <id> <text>` in a different pane, and see that the answer shows. Use a separate state folder (`XDG_STATE_HOME`) for the pane and the commands, so that your own comments stay as they are.
+To check comments, open a document, select text, and press `c`. Also use **Comment** in the right-click menu: the page tests do not have that menu. Then run `pnpm live comments` and `pnpm live comments reply <id> <text>` in a different pane, and see that the answer shows. Your own comments stay as they are, because `pnpm live` has its own state.
 
 ### Check that the terminal can start mdb again
 
 In Rex, you can see the command that mdb reported, and if Rex trusts it. You do not start Rex again for this check. Rex needs the trust rule for mdb: see [Rex](usage.md#rex).
 
 ```sh
-block=$(rex run --split=right --focus=false -- node "$PWD/bin/mdb" docs/showcase.md | tail -1)
+pnpm build
+block=$(rex run --split=right --focus=false -- /usr/bin/env XDG_STATE_HOME="$(node scripts/live.mjs --state)" node "$PWD/bin/mdb" "$PWD/docs/showcase.md" | tail -1)
 rex block call -b "$block" program_resume_records   # look for "trusted": true
 rex block close "$block"
 ```
@@ -235,17 +240,17 @@ Start your copy with the absolute path of `bin/mdb`, as in the example. With `no
 
 ### Find the mdb that you opened
 
-Other mdb processes can run on the computer, for example in a different Rex session or a different cmux workspace. Each mdb writes a record in `~/.local/state/mdb/instances/` (or in `$XDG_STATE_HOME/mdb/instances/`). The record gives the `pid` of mdb and its `tab`. The `pid` is the process of the Electron. All the panes of the daemon have the `pid` of the daemon. The name of the record is the process id of the `mdb` command in the pane. The newest record is not always your mdb. Thus, do not use the newest record. Do these steps:
+Other mdb processes can run on the computer, for example in a different Rex session or a different cmux workspace. Each mdb writes a record in `mdb/instances/` in its state folder. For `pnpm live`, this is `/tmp/mdb-live-<user id>-<hash>`. The record gives the `pid` of mdb and its `tab`. The `pid` is the process of the Electron. All the panes of the daemon have the `pid` of the daemon. The name of the record is the process id of the `mdb` command in the pane. The newest record is not always your mdb. Thus, do not use the newest record. Do these steps:
 
 1. Before you open the pane, list the records.
 2. Open the pane.
 3. List the records again. Find the new record that has the `tab` of your pane.
 
 ```sh
-dir="${XDG_STATE_HOME:-$HOME/.local/state}/mdb/instances"
-ls "$dir"/*.json                       # before
-node bin/mdb docs/showcase.md --split right --new
-ls "$dir"/*.json                       # after: find the new file
+dir="$(node scripts/live.mjs --state)/mdb/instances"
+ls "$dir"                              # before
+pnpm live docs/showcase.md --split right --new
+ls "$dir"                              # after: find the new file
 cat "$dir"/<new record>.json           # make sure that "tab" is your tab
 ```
 
