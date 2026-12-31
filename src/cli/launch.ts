@@ -40,6 +40,7 @@ export function splitCommand(
   if (env.MDB_DAEMON === "0") variables.push("MDB_DAEMON=0");
   if (env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME))
     variables.push(`XDG_STATE_HOME=${env.XDG_STATE_HOME}`);
+  if (env.MDB_ENGINE === "tgk") variables.push("MDB_ENGINE=tgk");
   const command = variables.length ? ["/usr/bin/env", ...variables] : [];
   command.push(node, bin, start.openPath ?? start.root);
   if (waitToken) command.push(`--wait-token=${waitToken}`);

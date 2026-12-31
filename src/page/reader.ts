@@ -7,6 +7,7 @@ import { el } from "./dom.ts";
 import { findMatches, stepMatch } from "./find.ts";
 import { isStdinKey } from "../shared/stdin-key.ts";
 import { History } from "./history.ts";
+import { keepPlace } from "./keep-place.ts";
 import { legendOf } from "./legend.ts";
 import { mountSidebar } from "./sidebar.ts";
 
@@ -18,8 +19,11 @@ interface ReaderEntry {
   fraction: number;
 }
 
-/** Where a render puts the scroll: pixels, a fraction of the range, or the top or an anchor. */
-type Keep = number | { fraction: number } | null;
+/**
+ * Where a render puts the scroll: pixels, a fraction of the range, the text that is in view, or
+ * the top or an anchor.
+ */
+type Keep = number | { fraction: number } | "text" | null;
 
 export interface ReaderOptions {
   root(): string;
@@ -102,6 +106,9 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
   };
   const resized = new ResizeObserver(layout);
   resized.observe(content);
+  const place = keepPlace(scroller, article);
+  /** For a render of the document that the reader shows. */
+  const keepHere = (): Keep => (place ? "text" : scroller.scrollTop);
 
   const scrollFraction = () => {
     const range = scroller.scrollHeight - scroller.clientHeight;
@@ -394,6 +401,7 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
       else showNotice(`no heading matches "${heading}"`);
     }
     comments.beforeRender();
+    const mark = keep === "text" ? place?.mark() : undefined;
     article.innerHTML = doc.html;
     enableTasks(doc);
     renderDiagrams();
@@ -403,9 +411,13 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     layout();
     watchHeadings();
     const keepScroll =
-      keep === null || typeof keep === "number"
-        ? keep
-        : keep.fraction * (scroller.scrollHeight - scroller.clientHeight);
+      keep === "text"
+        ? mark
+          ? place!.scrollFor(mark)
+          : scroller.scrollTop
+        : keep === null || typeof keep === "number"
+          ? keep
+          : keep.fraction * (scroller.scrollHeight - scroller.clientHeight);
     if (keepScroll !== null) scroller.scrollTo({ top: keepScroll });
     else if (!(anchor && scrollToId(anchor))) scroller.scrollTo({ top: 0 });
     if (pendingFind) runFind(pendingFind, "top");
@@ -418,6 +430,7 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
       scroller.scrollTo({ top: keepScroll });
     } else clearFind();
     pendingFind = null;
+    place?.save();
     opts.onState();
     return headingFound;
   };
@@ -548,7 +561,7 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     // would replace it, and the open would lose its heading. So the change waits for it.
     while (pending?.path === path) await pending.done;
     if (root.hidden || history.current?.path !== path) return;
-    await render(path, scroller.scrollTop, null);
+    await render(path, keepHere(), null);
     if (unseen) opts.onReload(path);
   });
 
@@ -671,7 +684,7 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     /** Renders the current document again, with its scroll position kept. */
     async reload() {
       const path = history.current?.path;
-      if (path && !root.hidden) await render(path, scroller.scrollTop, null);
+      if (path && !root.hidden) await render(path, keepHere(), null);
     },
     /** The document's title, or null when it is missing or not rendered yet. */
     title: () => current?.title ?? null,
@@ -695,6 +708,7 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
       comments.destroy();
       observer?.disconnect();
       resized.disconnect();
+      place?.destroy();
       window.removeEventListener("keydown", onKey);
       root.remove();
     },

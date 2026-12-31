@@ -19,6 +19,7 @@ import type { Launch } from "../src/shared/types.ts";
 beforeAll(() => {
   vi.stubEnv("XDG_STATE_HOME", undefined);
   vi.stubEnv("MDB_DAEMON", undefined);
+  vi.stubEnv("MDB_ENGINE", undefined);
 });
 
 const launch = (over: Partial<Launch> = {}, openPath: string | null = "/d/a.md"): Launch => ({
@@ -113,6 +114,23 @@ test("with MDB_DAEMON=0, the split command gives MDB_DAEMON=0 to the new pane", 
     "m",
     "/d/a.md",
   ]);
+});
+
+test("with MDB_ENGINE=tgk, the split command gives the engine to the new pane", () => {
+  const command = (env: NodeJS.ProcessEnv) => splitCommand("n", "m", launch(), null, null, env);
+  expect(command({ MDB_ENGINE: "tgk" })).toEqual([
+    "/usr/bin/env",
+    "MDB_ENGINE=tgk",
+    "n",
+    "m",
+    "/d/a.md",
+  ]);
+  expect(command({ MDB_ENGINE: "tgk", XDG_STATE_HOME: "/s" }).slice(0, 3)).toEqual([
+    "/usr/bin/env",
+    "XDG_STATE_HOME=/s",
+    "MDB_ENGINE=tgk",
+  ]);
+  expect(command({ MDB_ENGINE: "other" })).toEqual(["n", "m", "/d/a.md"]);
 });
 
 test("the split command gives the state folder of this mdb to the new pane", () => {
