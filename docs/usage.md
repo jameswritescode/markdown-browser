@@ -129,19 +129,19 @@ You cannot tick a box in a document from stdin, because that document has no fil
 You can comment on a document while you read it, and then ask your agent to address the comments. The answers show in mdb, under the text that you commented on. mdb does not change the document.
 
 1. Select text with the mouse.
-2. Press `c`, or right-click and click **Comment**. A box opens under the text, with an arrow to it.
+2. Press `c`, or right-click and click **Comment**. A box opens over the document, under the text, with an arrow to it.
 3. Type the comment. Press `shift+enter` for a new line.
 4. Press `enter` to save the comment. It stays open, and the keys of the document work again. Press `esc` to close it. The text keeps a highlight.
 5. When you have made your comments, tell your agent, for example "address my comments". Refer to [Comments for the agent](#comments-for-the-agent).
 
 To discard a comment that you did not save, press `esc` in the box. While a comment is open, the status line shows its keys.
 
-Click a highlight to open its comment. Then you can do these things:
+Click a highlight to open its comment. A long comment opens at the newest message. Press `j` and `k`, or use the mouse, to scroll in it. To scroll the document while a long comment is open, use the other scroll keys, for example `d` and `u`. Then you can do these things:
 
 - Press `enter` to write a reply. Press `enter` again to send it.
 - Press `ctrl+r`, or click **Resolve**, to resolve the comment. Its highlight goes away. Do the same to open a resolved comment again. The agent sees the comment again after you write a reply.
 - Click **Delete** two times to delete the comment.
-- Press `esc`, or click **✕**, to close it.
+- Press `esc`, click **✕**, or click next to the comment, to close it.
 
 Move the mouse over the comment to see its id, **Resolve**, **Delete**, and **✕**. Click the id to copy it. Use the id to tell an agent about one comment, for example "answer `k7f2`".
 
@@ -474,7 +474,7 @@ If the page is too large or too small, for example on a second monitor, move the
 | Key                    | Action                                                                           |
 | ---------------------- | -------------------------------------------------------------------------------- |
 | `esc`                  | Go back to the file list.                                                        |
-| `j` `k`, `↓` `↑`       | Scroll down or up.                                                               |
+| `j` `k`, `↓` `↑`       | Scroll down or up. In a long comment that is open, scroll its messages.          |
 | `/`                    | Find text in the document.                                                       |
 | `n`, `N`               | Go to the next or the previous match.                                            |
 | `d`, `u`               | Scroll half a page down or up.                                                   |

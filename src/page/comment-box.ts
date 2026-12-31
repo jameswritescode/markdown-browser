@@ -84,6 +84,20 @@ export function mountCommentBox(actions: CommentBoxActions) {
 
   let thread: CommentThread | null = null;
   let busy = false;
+  /** Where the user scrolled the messages. Null shows the newest message. */
+  let scrolled: number | null = null;
+  messages.addEventListener("scroll", () => (scrolled = messages.scrollTop));
+
+  /** A box that was out of the document has lost the scroll of its messages. */
+  const fit = () => {
+    element.classList.toggle("long", messages.scrollHeight > messages.clientHeight);
+    const newest = messages.lastElementChild;
+    if (scrolled !== null) messages.scrollTop = scrolled;
+    // The start of a long message, or the end of the thread if the message is short.
+    else if (newest)
+      messages.scrollTop +=
+        newest.getBoundingClientRect().top - messages.getBoundingClientRect().top;
+  };
 
   field.addEventListener("input", actions.input);
   for (const event of ["focus", "blur", "click"]) field.addEventListener(event, actions.onHints);
@@ -124,6 +138,11 @@ export function mountCommentBox(actions: CommentBoxActions) {
       note.hidden = kind === "found";
       quote.hidden = kind === "found";
     },
+    /** Over the document at `top`, in pixels from the top of its parent, or in the flow for null. */
+    floatAt(top: number | null) {
+      element.classList.toggle("floating", top !== null);
+      element.style.top = top === null ? "" : `${Math.round(top)}px`;
+    },
     /** Moves the box below the middle of `target`, with its arrow there. No arrow without a target. */
     pointAt(target: DOMRect | null) {
       element.classList.toggle("pointing", target !== null);
@@ -139,7 +158,14 @@ export function mountCommentBox(actions: CommentBoxActions) {
       element.style.marginLeft = `${left}px`;
       element.style.setProperty("--arrow", `${arrow}px`);
     },
+    fit,
+    /** Scrolls the messages. False when they are all in view, but not when they are at an end. */
+    scrollBy(by: number): boolean {
+      messages.scrollTop += by;
+      return messages.scrollHeight > messages.clientHeight;
+    },
     setThread(next: CommentThread | null) {
+      if (next?.messages.length !== thread?.messages.length) scrolled = null;
       thread = next;
       showId();
       threadId.hidden = next === null;
@@ -159,6 +185,7 @@ export function mountCommentBox(actions: CommentBoxActions) {
           return row;
         }),
       );
+      fit();
       actions.onHints();
     },
     busy: () => busy,

@@ -214,10 +214,6 @@ test("the right-click menu starts a comment", async () => {
   await select(page, "Copy the data");
   await page.eval("mdbTest.commentRequest(); 0");
   await expect.poll(async () => (await field(page))?.focused).toBe(true);
-  // The box of a list item is in the item.
-  expect(
-    await page.eval("document.querySelector('.comment-box').parentElement.firstChild.data"),
-  ).toBe("Copy the data");
   await page.shot("3-in-a-list");
 });
 
@@ -463,13 +459,14 @@ test("a comment with a long answer opens at its start, below its passage", async
   await expect.poll(() => statusText(page)).toContain("1 new");
   await page.key("m");
   await expect.poll(() => boxText(page)).toContain("A line of the answer.");
-  const [passage, box, view] = await page.eval<number[]>(`(() => {
-    const top = (e) => e.getBoundingClientRect().top;
+  const [passage, box, prompt, view] = await page.eval<DOMRect[]>(`(() => {
+    const rect = (e) => e.getBoundingClientRect().toJSON();
     const item = [...document.querySelectorAll(".reader li")].find((e) => /Copy/.test(e.textContent));
-    return [top(item), top(document.querySelector(".comment-box")), top(document.querySelector(".reader-scroll"))];
+    return [item, ...[".comment-box", ".comment-prompt", ".reader-scroll"].map((s) => document.querySelector(s))].map(rect);
   })()`);
-  expect(passage).toBeGreaterThanOrEqual(view!);
-  expect(box).toBeLessThan(view! + 200);
+  expect(passage!.top).toBeGreaterThanOrEqual(view!.top);
+  expect(box!.top).toBeGreaterThan(passage!.top);
+  expect(prompt!.bottom).toBeLessThanOrEqual(view!.bottom);
 });
 
 test("a draft of a reply comes back when the thread opens again", async () => {
@@ -586,4 +583,102 @@ test("the box is readable in a light theme", async () => {
   await clickHighlight(page);
   await expect.poll(() => boxText(page)).toContain("Because of the schema.");
   await page.shot("7-light");
+});
+
+test("a long thread scrolls in its box, from the newest message", async () => {
+  const doc = await open();
+  const id = await commentOn(doc, "all users", "Why not in stages?");
+  const long = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the answer.`).join("\n");
+  await store.agent("reply", `${id}.1`, long);
+  await expect.poll(async () => (await highlighted(page)).join("")).toBe("all users");
+  await clickHighlight(page);
+  const look = () =>
+    page.eval(`(() => {
+      const list = document.querySelector(".comment-messages");
+      const view = document.querySelector(".reader-scroll").getBoundingClientRect();
+      const last = list?.lastElementChild.getBoundingClientRect();
+      return list && {
+        capped: list.clientHeight <= innerHeight * 0.4 && list.scrollHeight > list.clientHeight,
+        atNewest: Math.abs(last.top - list.getBoundingClientRect().top) <= 1,
+        field: document.querySelector(".comment-prompt").getBoundingClientRect().bottom <= view.bottom,
+      };
+    })()`);
+  await expect.poll(look).toEqual({ capped: true, atNewest: true, field: true });
+  await page.hover(".comment-box");
+  await page.shot("10-long-thread");
+
+  const top = () => page.eval<number>("document.querySelector('.comment-messages').scrollTop");
+  // j and k scroll the thread. At its ends they do nothing, so that a held key stops there.
+  const documentTop = await scrollTop(page);
+  const start = await top();
+  await page.key("j");
+  await expect.poll(top).toBe(start + 60);
+  await page.key("k");
+  await expect.poll(top).toBe(start);
+  expect(await scrollTop(page)).toBe(documentTop);
+  for (const [key, end] of [
+    ["j", 1e6],
+    ["k", 0],
+  ] as const) {
+    await page.eval(`document.querySelector('.comment-messages').scrollTop = ${end}; 0`);
+    await page.key(key);
+    await sleep(100);
+    expect(await scrollTop(page)).toBe(documentTop);
+  }
+  // The other scroll keys still move the document.
+  await page.key("d");
+  await expect.poll(() => scrollTop(page)).toBeGreaterThan(documentTop);
+
+  // A reload of the document keeps the place in the thread.
+  await page.eval("document.querySelector('.comment-messages').scrollTop = 200; 0");
+  await sleep(100);
+  writeFile(doc, `${PLAN}\nOne more line.\n`);
+  await expect
+    .poll(() => page.eval("document.querySelector('.markdown-body').innerText"))
+    .toContain("One more line.");
+  expect(await top()).toBe(200);
+
+  // A new message shows at the end.
+  await store.agent("reply", `${id}.2`, "Short one.");
+  await expect.poll(() => boxText(page)).toContain("Short one.");
+  expect(
+    await page.eval(`(() => {
+      const list = document.querySelector(".comment-messages");
+      return list.scrollHeight - list.clientHeight - list.scrollTop;
+    })()`),
+  ).toBeLessThanOrEqual(1);
+});
+
+test("the box floats over the document, and a click next to it closes it", async () => {
+  const doc = await open();
+  const tops = () =>
+    page.eval<number[]>(
+      `[...document.querySelectorAll(".markdown-body > :not(.comment-box)")].map((e) => e.getBoundingClientRect().top)`,
+    );
+  const before = await tops();
+  await select(page, "all users");
+  await page.key("c");
+  await expect.poll(async () => (await field(page))?.focused).toBe(true);
+  await page.type("Keep me");
+  expect(await tops()).toEqual(before);
+  // The text of the document does not show through the box.
+  expect(
+    await page.eval(
+      `getComputedStyle(document.querySelector(".comment-box"), "::before").backgroundColor`,
+    ),
+  ).toMatch(/^color\(srgb [\d.]+ [\d.]+ [\d.]+\)$/);
+  await page.shot("11-floating");
+  await page.click(".markdown-body h1");
+  await expect.poll(() => field(page)).toBeNull();
+  await expect.poll(() => store.read(doc).drafts).toMatchObject([{ text: "Keep me" }]);
+
+  // At the end of the document, there is room to scroll to the full box.
+  await select(page, "Filler paragraph number 30.");
+  await page.key("c");
+  await expect.poll(async () => (await field(page))?.focused).toBe(true);
+  expect(
+    await page.eval(`document.querySelector(".comment-box").getBoundingClientRect().bottom <=
+      document.querySelector(".reader-scroll").getBoundingClientRect().bottom`),
+  ).toBe(true);
+  await page.shot("12-at-the-end");
 });

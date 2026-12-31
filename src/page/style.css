@@ -577,8 +577,25 @@ mark.hit {
   --tone: var(--tip);
 }
 
-.markdown-body li > .comment-box {
-  margin-top: 12px;
+/* Over the document, so that the text below does not move. */
+.comment-box.floating {
+  position: absolute;
+  left: 0;
+  z-index: 2;
+  margin: 0;
+  filter: drop-shadow(0 0 0.5px var(--pele-border)) drop-shadow(0 6px 16px rgb(0 0 0 / 0.35));
+}
+
+/*
+ * --bg can be transparent, and the text of the document must not show through the box. The box is
+ * gray: on a solid color, a tint in the color of the highlight is too strong.
+ */
+.comment-box.floating::before {
+  background: color-mix(in srgb, var(--fg) 4%, var(--pele-bg));
+}
+
+.comment-box.floating.resolved::before {
+  background: color-mix(in srgb, var(--tone) 8%, var(--pele-bg));
 }
 
 .comment-box::before {
@@ -682,6 +699,17 @@ mark.hit {
   border-left: 0.25em solid var(--hairline);
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+/* A long thread scrolls in its box, so that it does not push the document away. */
+.comment-messages {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+/* The buttons get their own line, because the messages scroll below them. */
+.comment-box.long .comment-messages {
+  margin: 24px 0 10px;
 }
 
 .comment-message {
@@ -822,6 +850,8 @@ mark.hit {
 /* Document — modelled on GitHub's README rendering */
 
 .markdown-body {
+  /* The box of a comment has its place from here. */
+  position: relative;
   min-width: 0;
   font-size: 16px;
   line-height: 1.6;
