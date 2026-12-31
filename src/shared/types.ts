@@ -156,6 +156,85 @@ export type ToggleResult =
   /** `stamp` is the stamp of the file after the change. */
   { ok: true; stamp: string } | { ok: false; problem: string };
 
+/** A passage of a document, as its rendered text and the text around it. */
+export interface CommentAnchor {
+  quote: string;
+  before: string;
+  after: string;
+  heading: string | null;
+  /** How many times the document had the quote. */
+  matches: number;
+}
+
+export interface CommentMessage {
+  author: "user" | "agent";
+  text: string;
+  at: number;
+}
+
+export interface CommentThread {
+  id: string;
+  anchor: CommentAnchor;
+  resolved: boolean;
+  /** False from a change by the agent until the user opens the thread. */
+  seen: boolean;
+  messages: CommentMessage[];
+}
+
+/** Text that the user did not send yet. */
+export interface CommentDraft {
+  id: string;
+  /** Null for a new comment. */
+  threadId: string | null;
+  /** Null for a reply. */
+  anchor: CommentAnchor | null;
+  text: string;
+}
+
+/** The comments of one document, as the store keeps them. */
+export interface CommentDoc {
+  version: 1;
+  /** The real path of the document. */
+  path: string;
+  threads: CommentThread[];
+  drafts: CommentDraft[];
+}
+
+/** `read` is how many messages the agent has read. Null for the user. */
+export type CommentChange =
+  | { kind: "add"; anchor: CommentAnchor; text: string; draftId: string | null }
+  | {
+      kind: "message";
+      id: string;
+      author: "user" | "agent";
+      text: string;
+      read: number | null;
+      draftId: string | null;
+    }
+  | {
+      kind: "resolve";
+      id: string;
+      author: "user" | "agent";
+      text: string | null;
+      read: number | null;
+    }
+  | { kind: "reopen" | "delete"; id: string }
+  /** What the user saw: a change that came after it stays new. */
+  | { kind: "seen"; id: string; messages: number; resolved: boolean }
+  | { kind: "draft"; draft: CommentDraft }
+  | { kind: "drop-draft"; id: string };
+
+export type CommentResult =
+  /** `id` is the thread that changed. */
+  | { ok: true; doc: CommentDoc; id: string | null }
+  | {
+      ok: false;
+      reason: "stale" | "unknown" | "empty" | "locked" | "damaged" | "failed";
+      problem: string;
+      /** The thread as it is now, when `reason` is "stale". */
+      thread?: CommentThread;
+    };
+
 export interface MdbBridge {
   start(): Promise<StartOptions>;
   scan(root: string): Promise<ScanResult>;
@@ -177,6 +256,12 @@ export interface MdbBridge {
    * from the `RenderedDoc` of the file.
    */
   toggleTask(path: string, stamp: string, offset: number, checked: boolean): Promise<ToggleResult>;
+  comments(path: string): Promise<CommentDoc | { problem: string }>;
+  changeComments(path: string, change: CommentChange): Promise<CommentResult>;
+  /** A comment of a document changed. The page reads the comments of its documents again. */
+  onCommentsChanged(cb: () => void): () => void;
+  /** The user clicked Comment in the right-click menu. */
+  onCommentRequest(cb: () => void): () => void;
   reveal(path: string): void;
   copy(text: string): void;
   ready(): void;

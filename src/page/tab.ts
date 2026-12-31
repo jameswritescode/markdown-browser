@@ -113,9 +113,10 @@ export function createTab(host: HTMLElement, startRoot: string, hooks: TabHooks)
       finder = null;
     },
     activate() {
+      const focused = document.activeElement as HTMLElement | null;
+      if (!pane.contains(focused) || !focused?.closest(".comment-box")) focused?.blur();
       reader.activate();
       if (finder && !reader.currentPath()) finder.focus();
-      else (document.activeElement as HTMLElement | null)?.blur();
     },
     deactivate: () => reader.deactivate(),
     refresh() {

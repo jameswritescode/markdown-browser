@@ -17,6 +17,7 @@ import { loadResume, type ResumeState, resumedLaunch, takeResumeToken } from "..
 import { stdinKey } from "../core/stdin.ts";
 import { listWaiting, markWaiting } from "../core/waiting.ts";
 import type { Direction, Launch } from "../shared/types.ts";
+import { commentsCommand } from "./comments.ts";
 import { openInDaemon, type RunningPane } from "./daemon-client.ts";
 import {
   deliverQueued,
@@ -36,6 +37,7 @@ import {
   pixelEnv,
   reuseLine,
   splitCommand,
+  wantsComments,
   wantsHelp,
   wantsSkill,
   wantsVersion,
@@ -53,6 +55,14 @@ import { versionLine } from "./version.ts";
 const PIPE_WAIT_MS = 5_000;
 
 export async function main(argv: string[]): Promise<number> {
+  // First, because the text of a reply can look like an option.
+  if (wantsComments(argv)) {
+    const { stdin, env } = process;
+    const result = await commentsCommand(argv.slice(1), { cwd: process.cwd(), env, stdin });
+    process.stdout.write(result.out);
+    process.stderr.write(result.err);
+    return result.code;
+  }
   if (wantsHelp(argv)) {
     process.stdout.write(USAGE);
     return 0;

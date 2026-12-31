@@ -8,7 +8,7 @@ test("the reader keys scroll, and / finds text in the document", async () => {
   page = await openPage({ args: ["test/fixtures/docs/README.md"], width: 1100, height: 600 });
   await expect
     .poll(() => page.eval(`document.querySelector('.reader .status')?.textContent`))
-    .toEqual("README.md · 0%// find · esc files · ctrl+b outline · ctrl+[ back");
+    .toEqual("README.md · 0%// find · c comment · esc files · ctrl+b outline · ctrl+[ back");
   await page.shot("1-bar");
   await page.key("j");
   await page.key("j");

@@ -1,4 +1,7 @@
 export const USAGE = `usage: mdb [file.md | folder | -] [options]
+       mdb comments [file.md | folder] [--all]
+       mdb comments reply <id> <text>
+       mdb comments resolve <id> [--reply <text>]
        mdb skill install
        mdb version
 
@@ -30,6 +33,16 @@ default fps is 60.
 
 One background process (the mdb daemon) shows all mdb panes. MDB_DAEMON=0 gives this
 pane its own process.
+
+The user can comment on a document in mdb. An agent reads and answers the comments:
+
+  mdb comments         show the comments that wait for the agent, in this folder and below;
+                       --all adds those that wait for the user, and the resolved ones
+  mdb comments reply   answer a comment, and leave it open
+  mdb comments resolve resolve a comment, with an answer if you give --reply
+
+<id> is the full id that mdb comments shows, for example k7f2.1. If <text> is -, mdb reads
+the text from stdin. To open a folder named comments, use mdb ./comments.
 
 mdb skill install    install the mdb skill for Claude Code and Codex
 mdb version          show the version of mdb; --version and -v do the same

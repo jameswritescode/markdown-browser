@@ -32,13 +32,18 @@ export interface InstanceInfo {
   startedAt: number;
 }
 
-export function instancesDir(env: NodeJS.ProcessEnv = process.env): string {
+/** The folder where mdb keeps its state. */
+export function stateDir(env: NodeJS.ProcessEnv = process.env): string {
   const configured = env.XDG_STATE_HOME;
   const base =
     configured && isAbsolute(configured)
       ? configured
       : join(env.HOME ?? homedir(), ".local", "state");
-  return join(base, "mdb", "instances");
+  return join(base, "mdb");
+}
+
+export function instancesDir(env: NodeJS.ProcessEnv = process.env): string {
+  return join(stateDir(env), "instances");
 }
 
 /**

@@ -9,8 +9,8 @@ const title = () => page.eval<string>("document.title");
 const activeHeading = () =>
   page.eval<string | undefined>("document.querySelector('.outline a.active')?.textContent");
 const outlineShown = () =>
-  page.eval<boolean>(
-    "document.querySelector('.reader-content')?.classList.contains('with-outline') ?? null",
+  page.eval<boolean | null>(
+    "(() => { const e = document.querySelector('.outline'); return e && !e.hidden })()",
   );
 
 test("ctrl-b shows and hides the outline, and the outline follows the scroll", async () => {
