@@ -8,27 +8,68 @@ This spike shows the real mdb page with [tgk](https://github.com/terminal-graphi
 - `sidecar/sidecar.ts`: a Node program. It does the work of the mdb main process with the code in `src/core` and `src/main/watcher.ts`. It reads and writes JSON lines on stdio.
 - `page/shim.js`: gives the page `window.mdb` and `window.pixel`. It sends each call to the host with `window.tgk.postMessage`.
 - `build.mjs`: builds the page, the sidecar, and `index.html` into `spike/build/`.
+- `setup.mjs`: gets the Ladybird runtime and builds all the parts. `tools/platform.mts` has its rules.
 - `tools/ctl.py`: runs JavaScript in the page, or saves a picture of the page, through the control socket of the host.
 
 Outside this folder, `src/cli/tgk.ts` starts the host, and `src/cli/main.ts` and `src/cli/launch.ts` read `MDB_ENGINE`.
 
-## Build
+## Set up
 
-1. Run `pnpm install` in the worktree.
-2. Run `pnpm build`. This builds the mdb command.
-3. Run `node spike/build.mjs`. This builds the page and the sidecar.
-4. Run `cargo build --release` in `spike/tgk-host`.
-5. Download the tgk 0.2.0 release for your platform from the tgk releases page, and unpack it. Do not install it. Copy its folder `libexec/tgk/runtime` to `spike/runtime`. The file `spike/runtime/manifest.json` must exist. git ignores this folder.
+You need:
 
-The crate uses the git tag `v0.2.0` of tgk. The Ladybird runtime of release 0.2.0 is the only runtime that has a download. crates.io has only tgk 0.2.1.
+- A Mac with Apple silicon and macOS 15 or later, or Linux on x86-64 with glibc 2.39 or later (Ubuntu 24.04, Debian 13). The Ladybird runtime of tgk has no build for other machines.
+- Node 24 and pnpm 12.6.0. `mise install` installs the two.
+- Rust 1.100 or later, from [rustup.rs](https://rustup.rs), and a C compiler for the linker.
+
+Then run these commands in the folder of the repository:
+
+```sh
+pnpm install
+node spike/setup.mjs
+```
+
+The setup gets the Ladybird runtime from the tgk release 0.2.0 (about 90 MB), and checks its SHA-256. It puts the runtime in `spike/runtime`, which git ignores. Then it builds mdb, the page, the sidecar, and the host, and prints the command that runs mdb. If something is missing, it stops and says what. After you change the code, run it again: it does not get the runtime again.
+
+The crate uses the git tag `v0.2.0` of tgk, because the crate and the runtime must have the same version.
+
+### On a Linux machine
+
+For a new Ubuntu 24.04 machine:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y git curl build-essential python3 \
+  libatomic1 libdrm2 libpipewire-0.3-0t64 libpulse0 libvulkan1 \
+  fontconfig-config fonts-liberation2 ca-certificates
+curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+curl -fsSL https://mise.run | sh
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+
+git clone --branch tgk-spike https://github.com/jameswritescode/markdown-browser.git
+cd markdown-browser
+mise trust && mise install
+export PIXEL_SKIP_DOWNLOAD=1
+mise exec -- pnpm install
+mise exec -- node spike/setup.mjs
+```
+
+`PIXEL_SKIP_DOWNLOAD=1` leaves out the Electron of pixel, which this engine does not use. Without it, mdb with pixel also works in this folder, but the install needs `unzip`.
+
+Ladybird needs no display. Start mdb in a terminal with the kitty graphics protocol that is connected to the machine: a Rex pane of a Rex server on that machine, or `ssh` from Ghostty or kitty.
+
+```sh
+MDB_ENGINE=tgk XDG_STATE_HOME="$HOME/.mdb-tgk" mise exec -- node bin/mdb docs/showcase.md
+```
 
 ## Run
 
-Set `MDB_ENGINE=tgk`, and run the mdb command of this worktree in a terminal that has the kitty graphics protocol:
+Set `MDB_ENGINE=tgk`, and run the mdb command of this folder in a terminal that has the kitty graphics protocol:
 
 ```sh
-MDB_ENGINE=tgk XDG_STATE_HOME=<a folder for the test> node bin/mdb docs/showcase.md
+MDB_ENGINE=tgk XDG_STATE_HOME="$HOME/.mdb-tgk" node bin/mdb docs/showcase.md
 ```
+
+With its own `XDG_STATE_HOME`, mdb does not see the panes and the comments of your usual mdb. The path of a control socket has a limit of about 100 characters, so use a short folder. CAUTION: do not run `node bin/mdb` of this folder without `MDB_ENGINE=tgk` and with your usual state. Then a new pane moves your open mdb panes to this build.
 
 Without `MDB_ENGINE=tgk`, mdb is the same as before. The mdb command does its usual work: it reads the arguments, it waits for the pane, and it opens a new pane for `--split` or for a command that has no terminal. The new pane also uses the tgk engine. Then the command starts the host in place of the daemon and Electron. Press `ctrl+q` to quit.
 
@@ -55,6 +96,22 @@ python3 spike/tools/ctl.py <folder> shot page.png
 
 You can also start the host directly, with the arguments of `mdb` for a file or a folder. Then set `TGK_LADYBIRD_HOST`.
 
+## Test it over a network
+
+With Rex, mdb runs next to the Rex server, and the Rex app can be on a different computer, for example over Tailscale:
+
+1. Set up the engine on the computer that has the Rex server.
+2. Connect the Rex app of the other computer to that server, and run mdb in a pane.
+3. Scroll a long document, open the outline, and click a copy button. The text must be on the clipboard of the computer that you use.
+4. Run mdb again with `--frames inline`, and compare. By default, tgk gives the pixels to the Rex server in shared memory, and Rex compresses them. With `inline`, tgk compresses them itself, and sends only what changed.
+5. Press `F12` for the frame rate, the scale, and the transport.
+
+Over `ssh`, tgk finds that it cannot share memory with the terminal, and sends the pixels inline.
+
+## Test it without a terminal
+
+`python3 spike/tools/smoke.py <output folder>` starts mdb in a pseudo-terminal, and answers the questions of tgk. It opens two documents, saves a picture of the page, and quits. With `--remote`, it does not take shared memory. `.github/workflows/tgk-spike.yml` runs it on Linux.
+
 ## What works
 
 The file list and its filter, a document, links between documents, history, the outline, find with highlights, tabs, live reload, the task boxes, comments (the box, the sidebar, and an answer from `mdb comments reply`), the colors of the terminal, the terminal title, the mouse (click, wheel, and selection).
@@ -73,7 +130,6 @@ A later `mdb` command finds the pane and opens its document there: a file, a fol
 
 - **Transparent background.** Ladybird paints its own color under a transparent page. The spike always uses the background color of the terminal.
 - **Right-click menu.** The page gets the `contextmenu` event, but there is no menu.
-- **Links to the web.** `openExternal` uses `rex open` only. Without Rex, it does nothing.
 - **The daemon and resume.** Each pane has its own Ladybird and its own sidecar. The terminal cannot start the pane again.
 - **Change of terminal colors.** The spike reads the colors one time, before tgk starts.
-- **Linux, and macOS before 15.** Not tested. The runtime has builds for macOS arm64 and Linux x86-64 only.
+- **Other machines.** There is no Ladybird runtime for Macs with Intel, Linux on arm64, and Linux with an older glibc.

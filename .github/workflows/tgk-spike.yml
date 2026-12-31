@@ -1,0 +1,53 @@
+# The experiment in spike/: mdb with tgk and Ladybird in the place of pixel and Electron. The
+# Ladybird runtime for Linux needs x86-64 and glibc 2.39, which ubuntu-latest has.
+name: tgk spike
+
+on:
+  pull_request:
+    paths:
+      - "spike/**"
+      - "src/cli/tgk.ts"
+      - ".github/workflows/tgk-spike.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    env:
+      # The tgk engine does not use the Electron of pixel.
+      PIXEL_SKIP_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
+
+      - name: Install Rust
+        run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+
+      - name: Install the libraries of Ladybird
+        run: >-
+          (sudo apt-get update || true) && sudo apt-get install -y --no-install-recommends
+          libatomic1 libdrm2 libpipewire-0.3-0t64 libpulse0 libvulkan1 fontconfig-config
+          fonts-liberation2 ca-certificates
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: node spike/setup.mjs
+
+      - run: cargo test --release --locked
+        working-directory: spike/tgk-host
+
+      - name: Show a document in a terminal on this computer
+        run: python3 spike/tools/smoke.py build/tgk-smoke/local
+
+      - name: Show a document in a terminal on a different computer
+        run: python3 spike/tools/smoke.py --remote build/tgk-smoke/remote
+
+      - name: Keep the logs and the pictures of the page
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tgk-smoke
+          path: build/tgk-smoke

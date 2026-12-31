@@ -19,7 +19,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -125,7 +125,7 @@ fn serve_control(dir: &Path, page: Page, log: Log) {
     });
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn run() -> Result<(), Box<dyn Error>> {
     let started = Instant::now();
     let build = PathBuf::from(std::env::var("MDB_SPIKE_BUILD").unwrap_or(DEFAULT_BUILD.to_owned()));
     let build = fs::canonicalize(&build)?;
@@ -221,6 +221,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut raw = BetweenFrames::default();
         let mut cell = terminal_cell();
         let mut checked = Instant::now();
+        let mut problem = None;
         loop {
             raw.write(&mut app)?;
             // tgk asks for the cell size only when the grid changes too. A window that moves to a
@@ -300,10 +301,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                         fs::write(dir.join(format!("shot-{request}.png")), png)?;
                     }
                 }
-                RendererEvent::Error(error) => log.line(&format!("renderer error {error}")),
+                RendererEvent::Error(error) => {
+                    log.line(&format!("renderer error {error}"));
+                    problem = Some(error.to_string());
+                }
                 RendererEvent::Closed => {
                     log.line("renderer closed");
-                    return Ok(());
+                    let problem = problem.unwrap_or("it closed".to_owned());
+                    return Err(format!("the Ladybird engine stopped: {problem}").into());
                 }
                 other => log.line(&format!("event {other:?}").chars().take(200).collect::<String>()),
             }
@@ -315,4 +320,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     result?;
     closed?;
     Ok(())
+}
+
+fn main() -> ExitCode {
+    // tgk gave the terminal back, so the message shows in the shell.
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("mdb: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }

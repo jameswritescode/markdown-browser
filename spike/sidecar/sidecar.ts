@@ -4,9 +4,11 @@
 // the events on stdout.
 import { spawn } from "node:child_process";
 import { closeSync, openSync, readSync, writeSync } from "node:fs";
+import { dirname } from "node:path";
 import { ReadStream } from "node:tty";
 import { parseArgs } from "../../src/core/args.ts";
 import { changeComments, commentsDir, readComments } from "../../src/core/comments.ts";
+import { hasDisplay } from "../../src/core/display.ts";
 import { classifyLink, isOpenableUrl } from "../../src/core/links.ts";
 import { ORPHAN_SCRIPT, orphanProblem, rexOpenCommand } from "../../src/core/open-url.ts";
 import { loadDoc, renderStdinDoc } from "../../src/core/render.ts";
@@ -66,10 +68,8 @@ function scan(dir: string, fresh = false): Promise<ScanResult> {
   return pending;
 }
 
-/** Opens a web link with `rex open`, as `src/main/open-url.ts` does. There is no Electron here. */
-function openExternal(url: string): Promise<OpenResult> {
-  const command = rexOpenCommand(url, process.env);
-  if (!command) return Promise.resolve({ opened: false, problem: "no opener in the spike" });
+/** Runs the command. Gives null on success, or else what the command wrote about its problem. */
+function problemOf(command: string[]): Promise<string | null> {
   return new Promise((done) => {
     const child = spawn("/bin/sh", ["-c", ORPHAN_SCRIPT, "sh", ...command], {
       cwd: "/",
@@ -77,12 +77,35 @@ function openExternal(url: string): Promise<OpenResult> {
     });
     let output = "";
     child.stdout.on("data", (data) => (output = (output + data).slice(-4000)));
-    child.on("error", (error) => done({ opened: false, problem: error.message }));
-    child.stdout.on("close", () => {
-      const problem = orphanProblem(output);
-      done(problem === null ? { opened: true } : { opened: false, problem });
-    });
+    child.on("error", (error) => done(error.message));
+    child.stdout.on("close", () => done(orphanProblem(output)));
   });
+}
+
+/** The command of the desktop that opens a file or a link. Null on a server with no display. */
+const desktopOpener = hasDisplay(process.env, process.platform)
+  ? process.platform === "darwin"
+    ? "open"
+    : "xdg-open"
+  : null;
+
+/** Opens a web link as `src/main/open-url.ts` does, with the command of the desktop for Electron. */
+async function openExternal(url: string): Promise<OpenResult> {
+  const rex = rexOpenCommand(url, process.env);
+  const problem = rex ? await problemOf(rex) : null;
+  if (rex && problem === null) return { opened: true };
+  if (desktopOpener && (await problemOf([desktopOpener, url])) === null) return { opened: true };
+  return problem ? { opened: false, problem } : { opened: false };
+}
+
+/** Shows a file in the file manager. On a server, there is none. */
+function reveal(path: string): void {
+  if (!desktopOpener) return;
+  const args = desktopOpener === "open" ? ["-R", path] : [dirname(path)];
+  const child = spawn(desktopOpener, args, { stdio: "ignore", detached: true });
+  // With no handler, a command that is not there stops the sidecar.
+  child.on("error", (error) => process.stderr.write(`${desktopOpener}: ${error.message}\n`));
+  child.unref();
 }
 
 /**
@@ -181,9 +204,7 @@ const methods: Record<string, (...args: never[]) => unknown> = {
   },
   watch: (paths: string[]) => docs.set(paths.filter((path) => !isStdinKey(path))),
   watchFolders: (roots: string[]) => folders.set(roots),
-  reveal: (path: string) => {
-    spawn("open", ["-R", path], { stdio: "ignore", detached: true }).unref();
-  },
+  reveal,
 };
 
 interface Request {
