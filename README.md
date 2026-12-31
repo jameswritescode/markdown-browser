@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo/logo.svg" alt="The mdb critter reads a book" width="160">
+</p>
+
 # mdb
 
 mdb is a markdown browser for the terminal. It shows markdown documents with real fonts, headings, images, and diagrams. It draws each page as pixels with the kitty graphics protocol.
