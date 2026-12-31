@@ -4,7 +4,6 @@
 // the events on stdout.
 import { spawn } from "node:child_process";
 import { closeSync, openSync, readSync, writeSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { ReadStream } from "node:tty";
 import { parseArgs } from "../../src/core/args.ts";
 import { changeComments, commentsDir, readComments } from "../../src/core/comments.ts";
@@ -16,6 +15,8 @@ import { searchDocs } from "../../src/core/search.ts";
 import { type StdinDoc, StdinStore, docPathFor, isStdinKey } from "../../src/core/stdin.ts";
 import { toggleTask } from "../../src/core/task.ts";
 import { terminalTitle } from "../../src/core/terminal-title.ts";
+import { onLines } from "./lines.ts";
+import { PaneControl } from "./publish.ts";
 import { CommentsWatcher, DocWatchers, FolderWatchers } from "../../src/main/watcher.ts";
 import type {
   CommentChange,
@@ -53,6 +54,7 @@ const stdin = new StdinStore();
 const docs = new DocWatchers((path) => emit("changed", path));
 const folders = new FolderWatchers((root) => emit("folder-changed", root));
 const comments = new CommentsWatcher(commentsDir(), () => emit("comments-changed"));
+const control = new PaneControl(send);
 
 function scan(dir: string, fresh = false): Promise<ScanResult> {
   if (fresh) scans.delete(dir);
@@ -140,6 +142,16 @@ const methods: Record<string, (...args: never[]) => unknown> = {
   theme: () => queryTheme(),
   title: (pageTitle: string) => terminalTitle(pageTitle),
   start: () => start,
+  // Only a page that is ready can take a document, so the pane has no record before this.
+  ready: () =>
+    control.publish({
+      id: start.paneId ?? String(process.pid),
+      tab: start.tab,
+      token: start.waitToken,
+      ...(process.env.MDB_TGK_TTY && { tty: process.env.MDB_TGK_TTY }),
+    }),
+  opened: (open: number, result: object | null, problem?: string) =>
+    control.opened(open, result, problem),
   scan: (dir: string) => scan(dir, true),
   search: async (dir: string, query: string) => searchDocs((await scan(dir)).docs, query),
   render: (path: string) => {
@@ -192,13 +204,19 @@ async function handle(request: Request): Promise<void> {
   }
 }
 
-const lines = createInterface({ input: process.stdin });
-lines.on("line", (line) => {
-  if (line.trim()) void handle(JSON.parse(line) as Request);
-});
-lines.on("close", () => {
+const quit = () => {
+  control.close();
   docs.close();
   folders.close();
   comments.close();
   process.exit(0);
-});
+};
+onLines(
+  process.stdin,
+  (line) => {
+    if (line) void handle(JSON.parse(line) as Request);
+  },
+  quit,
+);
+// A terminal that closes the pane sends SIGHUP to the sidecar too. The record must not stay.
+for (const signal of ["SIGHUP", "SIGTERM"] as const) process.on(signal, quit);

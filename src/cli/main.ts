@@ -158,8 +158,6 @@ async function runHere(
     env.PIXEL_TTY = device;
   }
   const tgk = usesTgk(process.env);
-  // The tgk engine does not register its pane yet, so it cannot take a document from stdin.
-  if (tgk && content) return fail("mdb: the tgk engine cannot show stdin yet");
   // The CLI has the snapshots of a pane only when the daemon shows the pane.
   const inDaemon = !tgk && process.env.MDB_DAEMON !== "0";
   // The terminal can start again while mdb waits for its pane, so mdb reports now. pixel does not
@@ -223,11 +221,8 @@ async function runHere(
       },
       { ...(resume && { onSnapshot: resume.save }) },
     );
-  } else if (tgk) {
-    // The pane does not register, so it takes no documents from a later mdb command.
-    stopWaiting();
-    pane = startTgk(start, render, keys, env);
-  } else pane = startStandalone(start, keys, env);
+  } else if (tgk) pane = startTgk(start, render, keys, device ?? ttyName(0), env);
+  else pane = startStandalone(start, keys, env);
   if (typeof pane === "number") {
     stopWaiting();
     return pane;

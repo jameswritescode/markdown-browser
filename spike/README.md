@@ -10,7 +10,7 @@ This spike shows the real mdb page with [tgk](https://github.com/terminal-graphi
 - `build.mjs`: builds the page, the sidecar, and `index.html` into `spike/build/`.
 - `tools/ctl.py`: runs JavaScript in the page, or saves a picture of the page, through the control socket of the host.
 
-The spike changes no file in `src/`.
+Outside this folder, `src/cli/tgk.ts` starts the host, and `src/cli/main.ts` and `src/cli/launch.ts` read `MDB_ENGINE`.
 
 ## Build
 
@@ -58,6 +58,8 @@ You can also start the host directly, with the arguments of `mdb` for a file or 
 
 The file list and its filter, a document, links between documents, history, the outline, find with highlights, tabs, live reload, the task boxes, comments (the box, the sidebar, and an answer from `mdb comments reply`), the colors of the terminal, the terminal title, the mouse (click, wheel, and selection).
 
+A later `mdb` command finds the pane and opens its document there: a file, a folder, or stdin (`mdb -`, `--title`), with `--new` and `--replace`. The sidecar writes the record of the pane and serves its control socket (`sidecar/publish.ts`), with the same files and messages as an Electron pane. It writes the record only after the page calls `window.mdb.ready()`.
+
 ## What does not work
 
 - **Transparent background.** Ladybird paints its own color under a transparent page. The spike always uses the background color of the terminal.
@@ -66,8 +68,6 @@ The file list and its filter, a document, links between documents, history, the 
 - **Clipboard.** `navigator.clipboard` fails in the page. The host only writes a line to the log for a copy.
 - **Right-click menu.** The page gets the `contextmenu` event, but there is no menu.
 - **Links to the web.** `openExternal` uses `rex open` only. Without Rex, it does nothing.
-- **Documents from a different mdb command.** The pane has no record and no control socket. A later `mdb <file>` command does not find the pane, and opens a new pane. The command that opens a new pane waits 15 seconds, and then says that mdb did not start.
-- **Stdin.** `mdb -` stops with a message.
 - **The daemon and resume.** Each pane has its own Ladybird and its own sidecar. The terminal cannot start the pane again.
 - **Terminal title.** The host writes the title directly to the terminal. tgk has no call for it, and the bytes can go into the middle of a frame.
 - **Change of terminal colors.** The spike reads the colors one time, before tgk starts.

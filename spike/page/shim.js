@@ -30,7 +30,15 @@
     return () => listeners[event].delete(cb);
   };
 
+  // An open of a different mdb command. The page has `mdbRemote` before it calls `ready`.
+  const open = ({ open: number, request }) =>
+    window.mdbRemote.open(request).then(
+      (result) => tell("opened", number, result),
+      (error) => tell("opened", number, null, String(error?.message ?? error)),
+    );
+
   window.__mdbHost = (message) => {
+    if (message.open) return void open(message);
     if (message.event) {
       for (const cb of listeners[message.event] ?? []) cb(...(message.args ?? []));
       return;

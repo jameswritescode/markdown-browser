@@ -213,9 +213,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                             log.line("page quit");
                             return Ok(());
                         }
-                        Some("ready") => log.line("page ready"),
                         Some("copy") => log.line("copy without the clipboard of the page"),
-                        Some(_) => writeln!(to_sidecar, "{message}")?,
+                        Some(method) => {
+                            if method == "ready" {
+                                log.line("page ready");
+                            }
+                            writeln!(to_sidecar, "{message}")?;
+                        }
                         None => log.line(&format!("unknown message {message}")),
                     }
                 }

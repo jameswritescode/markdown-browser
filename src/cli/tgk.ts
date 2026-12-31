@@ -56,12 +56,13 @@ export function tgkCommand(
 
 /**
  * Shows mdb in this pane with the tgk engine (MDB_ENGINE=tgk). `keys` is the stdin of the host,
- * for a host that reads keys from it.
+ * for a host that reads keys from it. `tty` is the terminal device of the pane, for its record.
  */
 export function startTgk(
   start: StartOptions,
   render: Render,
   keys: "inherit" | number,
+  tty: string | null,
   env: NodeJS.ProcessEnv,
 ): RunningPane | number {
   const command = tgkCommand(PACKAGE_ROOT, start, render, env);
@@ -69,7 +70,12 @@ export function startTgk(
   const child = spawn(command.binary, command.args, {
     stdio: [keys, "inherit", "inherit"],
     // The sidecar of the host runs with the Node of this CLI: a new pane can have no `node`.
-    env: { ...env, ...command.env, MDB_TGK_NODE: process.execPath },
+    env: {
+      ...env,
+      ...command.env,
+      MDB_TGK_NODE: process.execPath,
+      ...(tty && { MDB_TGK_TTY: tty }),
+    },
   });
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.on(signal, () => child.kill(signal));
