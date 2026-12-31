@@ -15,6 +15,7 @@ import { claimProfile, profileBase } from "../core/profile.ts";
 import { DAEMON_PROTOCOL, type OpenPane } from "../shared/daemon-messages.ts";
 import type { PaneSnapshot } from "../shared/types.ts";
 import { electronLaunch, linuxSandboxProblem } from "./electron.ts";
+import type { PaneBackend } from "./pane-session.ts";
 import { PACKAGE_ROOT, pixelDir } from "./paths.ts";
 import { fail } from "./report.ts";
 
@@ -40,7 +41,7 @@ export function openDaemonLog(dir: string, max = LOG_MAX_BYTES): number {
   return openSync(log, "a");
 }
 
-/** A pane that mdb shows, in the daemon or in its own process. */
+/** A pane that the daemon shows. */
 export interface RunningPane {
   /** True when the pane stopped. */
   stopped(): boolean;
@@ -49,8 +50,8 @@ export interface RunningPane {
   stop(): void;
   /** True when the user ended mdb. False when the terminal or the daemon went away. */
   byUser(): boolean;
-  /** When the daemon showed the pane, or null before. Null for a pane in its own process. */
-  openedAt: (() => number | null) | null;
+  /** When the daemon showed the pane, or null before. */
+  openedAt(): number | null;
 }
 
 /**
@@ -186,6 +187,38 @@ export async function openInDaemon(
     stop: () => {
       stopping = true;
       current.destroy();
+    },
+  };
+}
+
+/** The pane of an `mdb` command, without the start options: the session makes those. */
+export type PaneSettings = Omit<OpenPane, "type" | "protocol" | "start">;
+
+/**
+ * The backend that shows the pane in the daemon. `settings` gives the pane when the session opens
+ * it, or null when the command has no terminal to show mdb in.
+ */
+export function daemonBackend(
+  settings: () => PaneSettings | null,
+  options: Omit<DaemonClientOptions, "onSnapshot"> = {},
+): PaneBackend {
+  return {
+    snapshots: true,
+    async open(start, events) {
+      const pane = settings();
+      if (!pane) return fail("mdb: no terminal to show mdb in");
+      const running = await openInDaemon(
+        { ...pane, start },
+        { sent: events.stdinSent, resend: events.resendStdin },
+        { ...options, onSnapshot: events.snapshot },
+      );
+      if (typeof running === "number") return running;
+      return {
+        stopped: running.stopped,
+        stop: running.stop,
+        openedAt: running.openedAt,
+        exited: running.exited.then((code) => ({ code, byUser: running.byUser() })),
+      };
     },
   };
 }

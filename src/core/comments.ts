@@ -14,7 +14,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { CommentChange, CommentDoc, CommentMessage, CommentResult } from "../shared/types.ts";
 import { takeLockFile } from "./lockfile.ts";
-import { alive, stateDir } from "./registry.ts";
+import { stateDir } from "./pane-paths.ts";
+import { alive } from "./registry.ts";
 
 const LOCK_WAIT_MS = 2_000;
 const LOCK_RETRY_MS = 20;

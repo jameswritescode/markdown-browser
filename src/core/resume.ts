@@ -17,7 +17,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { isObject, isPaneSnapshot, isString } from "../shared/guards.ts";
 import type { PaneSnapshot, StartOptions } from "../shared/types.ts";
 import { isRender, type Launch, type Render } from "./args.ts";
-import { instancesDir } from "./registry.ts";
+import { stateDir } from "./pane-paths.ts";
 
 /** The terminal gives its token in this variable. Only a program that has it can report. */
 const RESUME_TOKEN = "OSC7577_TOKEN";
@@ -107,7 +107,7 @@ export function resumedLaunch(launch: Launch, state: ResumeState): Launch {
 
 /** The folder of the states that a resumed mdb starts from. Only the user can read it. */
 export function resumeDir(env: NodeJS.ProcessEnv = process.env): string {
-  return join(dirname(instancesDir(env)), "resume");
+  return join(stateDir(env), "resume");
 }
 
 /** The id names a file, so it must not have a path in it. */

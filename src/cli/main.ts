@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { openSync } from "node:fs";
-import { join, relative } from "node:path";
+import { relative } from "node:path";
 import {
   callerTty,
   canSplit,
@@ -11,16 +11,15 @@ import {
 import { type Direction, type Launch, parseArgs } from "../core/args.ts";
 import { sendControl } from "../core/control.ts";
 import { buildStamp } from "../core/daemon.ts";
-import { queueDocuments } from "../core/queue.ts";
-import { type InstanceInfo, instancesDir, listInstances } from "../core/registry.ts";
+import { listInstances } from "../core/registry.ts";
 import { loadResume, type ResumeState, resumedLaunch, takeResumeToken } from "../core/resume.ts";
 import { stdinKey } from "../core/stdin.ts";
-import { listWaiting, markWaiting } from "../core/waiting.ts";
+import { sweepPanes } from "../core/sweep.ts";
+import { listWaiting } from "../core/waiting.ts";
 import type { StdinContent } from "../shared/remote.ts";
 import { commentsCommand } from "./comments.ts";
-import { openInDaemon, type RunningPane } from "./daemon-client.ts";
+import { daemonBackend } from "./daemon-client.ts";
 import {
-  deliverQueued,
   openMessage,
   REGISTER_TIMEOUT_MS,
   sendWhenStarted,
@@ -32,6 +31,7 @@ import {
   chooseAction,
   headingWarning,
   isGone,
+  type OpenTarget,
   panesInTab,
   panesToUse,
   pixelEnv,
@@ -42,11 +42,12 @@ import {
   wantsSkill,
   wantsVersion,
 } from "./launch.ts";
+import { runPaneSession } from "./pane-session.ts";
 import { BIN, PACKAGE_ROOT } from "./paths.ts";
 import { fail, say } from "./report.ts";
 import { startResume } from "./resume.ts";
 import { skillCommand } from "./skill.ts";
-import { startStandalone } from "./standalone.ts";
+import { standaloneBackend } from "./standalone.ts";
 import { keyDevice, readStdin, stdinHasInput, ttyName } from "./stdin.ts";
 import { USAGE } from "./usage.ts";
 import { versionLine } from "./version.ts";
@@ -96,6 +97,9 @@ export async function main(argv: string[]): Promise<number> {
     else if (wanted) return fail("mdb: stdin is empty");
   }
 
+  // The lists of panes remove nothing. Each mdb command that uses the panes removes one time
+  // what stopped processes left.
+  sweepPanes();
   const host = findHost(process.env);
   const tty = Boolean(process.stdout.isTTY);
   if (chooseAction(launch, { tty, tab: null, instances: [] }).kind === "here")
@@ -156,97 +160,29 @@ async function runHere(
     }
     env.PIXEL_TTY = device;
   }
-  // The CLI has the snapshots of a pane only when the daemon shows the pane.
-  const inDaemon = process.env.MDB_DAEMON !== "0";
-  // The terminal can start again while mdb waits for its pane, so mdb reports now. pixel does not
-  // draw yet.
-  const resume = inDaemon ? startResume(launch, resumed.token, resumed.state) : null;
-  const restored = inDaemon && !content ? resumed.state?.snapshot : undefined;
-  // Until the pane starts, a later mdb command in this tab gives its documents to this CLI.
-  const paneId = String(process.pid);
-  const queue = await queueDocuments(join(instancesDir(), `${paneId}.queue.sock`));
-  // The CLI that opened this pane ignores a short wait.
-  const waiting = markWaiting({
-    tab: launch.start.tab,
-    token: launch.start.waitToken,
-    ...(queue && { socket: queue.socket }),
-  });
-  const stopWaiting = () => {
-    waiting.withdraw();
-    queue?.close();
-  };
-  try {
-    await host.ready();
-  } catch (error) {
-    stopWaiting();
-    throw error;
-  }
-  waiting.ready();
-  const token = content ? randomUUID() : null;
-  const tab = launch.start.tab ?? (await host.tab());
-  const start = content
-    ? { ...launch.start, tab, openPath: null, waitToken: token, paneId }
-    : { ...launch.start, tab, paneId, ...(restored && { snapshot: restored }) };
-
-  let delivered = false;
-  // The pane, for a stdin document that the CLI sends again after a daemon restart.
-  let running: RunningPane | null = null;
-  let pane: number | RunningPane;
-  if (inDaemon) {
-    const tty = device ?? ttyName(0);
-    if (!tty) {
-      stopWaiting();
-      return fail("mdb: no terminal to show mdb in");
-    }
-    const strings = Object.fromEntries(
-      Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
-    );
-    pane = await openInDaemon(
-      {
-        tty,
-        cwd: process.cwd(),
-        env: strings,
-        start,
-        fps: render.fps,
-        build: buildStamp(PACKAGE_ROOT),
-      },
-      {
-        sent: () => delivered,
-        resend: () => {
-          if (content && token && running)
-            void sendWhenStarted(token, launch, content, running.stopped, running.openedAt);
-        },
-      },
-      { ...(resume && { onSnapshot: resume.save }) },
-    );
-  } else pane = startStandalone(start, keys, env);
-  if (typeof pane === "number") {
-    stopWaiting();
-    return pane;
-  }
-  running = pane;
-  const byUser = pane.byUser;
-  const lost = deliverQueued(paneId, queue, stopWaiting, pane.stopped, pane.openedAt);
-  // The command that sent a lost document was told that it opens later. Say why only after
-  // pixel gives the terminal back.
-  const exited = pane.exited.then(async (code) => {
-    // pixel gave the terminal back. Only the user ends the record: a pane that stopped for a
-    // different reason can be a pane that the terminal took away, and it must come back.
-    if (byUser()) resume?.clear();
-    for (const { message, reason } of await lost) {
-      const shown = message.content ? (message.content.title ?? "stdin") : message.path;
-      process.stderr.write(`mdb: did not open ${shown}: ${reason}\n`);
-    }
-    return code;
-  });
-  if (!content || !token) return exited;
-  // Say why only after pixel gives the terminal back.
-  const sent = await sendWhenStarted(token, launch, content, pane.stopped, pane.openedAt);
-  const problem = sent && "problem" in sent ? sent.problem : null;
-  delivered = !problem;
-  if (problem) pane.stop();
-  const code = await exited;
-  return problem ? fail(problem) : code;
+  const backend =
+    process.env.MDB_DAEMON === "0"
+      ? standaloneBackend(keys, env)
+      : daemonBackend(() => {
+          const tty = device ?? ttyName(0);
+          if (!tty) return null;
+          const strings = Object.fromEntries(
+            Object.entries(env).filter(
+              (entry): entry is [string, string] => entry[1] !== undefined,
+            ),
+          );
+          const build = buildStamp(PACKAGE_ROOT);
+          return { tty, cwd: process.cwd(), env: strings, fps: render.fps, build };
+        });
+  return runPaneSession(
+    { launch, content, host, backend, resumed },
+    {
+      env: process.env,
+      pid: process.pid,
+      warn: (line) => void process.stderr.write(`${line}\n`),
+      startResume,
+    },
+  );
 }
 
 function describe(launch: Launch, content: StdinContent | null): string {
@@ -258,7 +194,7 @@ function describe(launch: Launch, content: StdinContent | null): string {
 }
 
 async function reuse(
-  instance: InstanceInfo,
+  instance: OpenTarget,
   launch: Launch,
   content: StdinContent | null,
 ): Promise<number | null> {
@@ -319,7 +255,7 @@ async function openSplit(
 }
 
 /** The panes that can take a document, newest first, without the panes that left `tab`. */
-async function panes(terminal: Terminal, tab: string): Promise<InstanceInfo[]> {
+async function panes(terminal: Terminal, tab: string): Promise<OpenTarget[]> {
   const found = panesToUse(listInstances(), listWaiting());
   // Ask the terminal only when a pane of this tab can tell where it is.
   if (!terminal.listPanes || !found.some((pane) => pane.tab === tab && pane.tty)) return found;

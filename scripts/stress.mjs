@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { sendControl } from "../src/core/control.ts";
 import { listInstances } from "../src/core/registry.ts";
 import { stdinKey } from "../src/core/stdin.ts";
-import { listWaiting } from "../src/core/waiting.ts";
+import { sweepPanes } from "../src/core/sweep.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const option = (name, fallback) => {
@@ -169,7 +169,7 @@ async function check(step, ids, paneTtys) {
   }
   // Give the files of a step a moment to go. An mdb command removes the files of a stopped mdb.
   await sleep(500);
-  listWaiting(stateEnv);
+  sweepPanes(stateEnv);
   const left = leftovers();
   if (left.length) {
     problem(`${step}: files left in the instance folder: ${left.join(" ")}`);

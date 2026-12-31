@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { type DaemonMessage, daemonMessage } from "../shared/daemon-messages.ts";
 import type { PaneSnapshot, StartOptions } from "../shared/types.ts";
 import { takeLockFile } from "./lockfile.ts";
-import { alive, instancesDir } from "./registry.ts";
+import { stateDir } from "./pane-paths.ts";
+import { alive } from "./registry.ts";
 
 /**
  * The start options for a pane that comes back in a new daemon, and if the pane CLI must send its
@@ -44,7 +45,7 @@ export function takesOver(own: number, theirs: number): boolean {
 }
 
 export function daemonSocket(env: NodeJS.ProcessEnv = process.env): string {
-  return join(dirname(instancesDir(env)), "daemon.sock");
+  return join(stateDir(env), "daemon.sock");
 }
 
 /** Counts daemon crashes, so that a pane CLI stops when the daemon crashes again and again. */

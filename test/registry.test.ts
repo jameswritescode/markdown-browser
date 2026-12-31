@@ -12,12 +12,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { openRequest, sendControl, serveControl } from "../src/core/control.ts";
+import { instancesDir } from "../src/core/pane-paths.ts";
 import {
-  instancesDir,
   listInstances,
+  paneIdOf,
   readRecords,
   registerInstance,
   removeRecord,
+  sweepInstances,
+  sweepRecords,
 } from "../src/core/registry.ts";
 
 let state: string;
@@ -59,6 +62,7 @@ test("a registered instance is listed until it is withdrawn", () => {
   expect(listInstances(env)).toEqual([
     {
       pid: process.pid,
+      paneId: String(process.pid),
       socket: record.socket,
       tab: "w:1",
       token: "t0k",
@@ -70,21 +74,36 @@ test("a registered instance is listed until it is withdrawn", () => {
   expect(listInstances(env)).toEqual([]);
 });
 
+test("a record names its pane, and the socket names the pane of a record of an older mdb", () => {
+  const record = registerInstance({ tab: null, token: null, id: "77" }, env);
+  expect(listInstances(env).map(paneIdOf)).toEqual(["77"]);
+  record.withdraw();
+  expect(paneIdOf({ socket: "/s/12.sock" })).toBe("12");
+  expect(paneIdOf({ paneId: "9", socket: "/s/12.sock" })).toBe("9");
+  expect(paneIdOf({ socket: "/s/12.queue.sock" })).toBeNull();
+  expect(paneIdOf({ socket: "x" })).toBeNull();
+});
+
 test("a record has the terminal device of its pane when the pane gives one", () => {
   const record = registerInstance({ tab: "w:1", token: null, tty: "/dev/ttys004" }, env);
   expect(listInstances(env).map((found) => found.tty)).toEqual(["/dev/ttys004"]);
   record.withdraw();
 });
 
-test("records of dead processes and unreadable records are removed", () => {
-  registerInstance({ tab: null, token: null }, env);
+test("records of dead processes and unreadable records are not listed, and a sweep removes them", () => {
+  const live = registerInstance({ tab: null, token: null }, env);
   const dir = instancesDir(env);
   const dead = join(dir, "999999.json");
   writeFileSync(dead, JSON.stringify({ pid: 999999, socket: "x", tab: "w:1", startedAt: 1 }));
   writeFileSync(join(dir, "bad.json"), "{");
+  // A list removes nothing: many mdb commands list the panes many times each second.
   expect(listInstances(env).map((r) => r.pid)).toEqual([process.pid]);
+  expect(existsSync(dead)).toBe(true);
+  expect(existsSync(join(dir, "bad.json"))).toBe(true);
+  sweepInstances(env);
   expect(existsSync(dead)).toBe(false);
   expect(existsSync(join(dir, "bad.json"))).toBe(false);
+  expect(listInstances(env)).toEqual([expect.objectContaining({ socket: live.socket })]);
 });
 
 test("a record of an older or a newer mdb is listed, and a record that is not one is not", () => {
@@ -104,29 +123,32 @@ test("a record of an older or a newer mdb is listed, and a record that is not on
     { ...record, tty: "/dev/ttys001", protocol: 9, startedAt: 3, later: true },
     record,
   ]);
+  sweepInstances(env);
+  expect(existsSync(join(dir, "old.json"))).toBe(true);
   expect(existsSync(join(dir, "no-socket.json"))).toBe(true);
   expect(existsSync(join(dir, "bad-tab.json"))).toBe(true);
   // This one names no process.
   expect(existsSync(join(dir, "list.json"))).toBe(false);
 });
 
-test("a kind of record is read by its suffix, and records of dead processes are removed", () => {
+test("a kind of record is read by its name, and a sweep removes the records of dead processes", () => {
   const dir = instancesDir(env);
   registerInstance({ tab: null, token: null }, env);
-  writeFileSync(join(dir, `${process.pid}.other`), JSON.stringify({ pid: process.pid }));
-  writeFileSync(join(dir, "999999.other"), JSON.stringify({ pid: 999999 }));
-  writeFileSync(join(dir, "bad.other"), "{");
+  writeFileSync(join(dir, `${process.pid}.waiting`), JSON.stringify({ pid: process.pid }));
+  writeFileSync(join(dir, "999999.waiting"), JSON.stringify({ pid: 999999 }));
+  writeFileSync(join(dir, "bad.waiting"), "{");
   const removed: unknown[] = [];
   const hasPid = (value: unknown): value is { pid: number } =>
     typeof (value as { pid?: unknown } | null)?.pid === "number";
-  expect(readRecords(env, ".other", hasPid, (info) => removed.push(info))).toEqual([
-    { pid: process.pid },
-  ]);
+  expect(readRecords(env, "waiting", hasPid)).toEqual([{ pid: process.pid }]);
+  expect(existsSync(join(dir, "999999.waiting"))).toBe(true);
+  sweepRecords(env, "waiting", hasPid, (info) => removed.push(info));
   expect(removed).toHaveLength(2);
   expect(removed).toContainEqual({ pid: 999999 });
   expect(removed).toContainEqual(null);
-  expect(existsSync(join(dir, "999999.other"))).toBe(false);
-  expect(existsSync(join(dir, "bad.other"))).toBe(false);
+  expect(existsSync(join(dir, "999999.waiting"))).toBe(false);
+  expect(existsSync(join(dir, "bad.waiting"))).toBe(false);
+  expect(existsSync(join(dir, `${process.pid}.waiting`))).toBe(true);
   expect(listInstances(env).map((r) => r.pid)).toEqual([process.pid]);
 });
 
@@ -341,6 +363,10 @@ test("the socket of a dead record is removed only if it is older than the record
   const before = new Date(startedAt - 1000);
   utimesSync(join(dir, "old.sock"), before, before);
   expect(listInstances(env)).toEqual([]);
+  expect(existsSync(join(dir, "old.sock"))).toBe(true);
+  sweepInstances(env);
+  expect(existsSync(join(dir, "old.json"))).toBe(false);
+  expect(existsSync(join(dir, "new.json"))).toBe(false);
   expect(existsSync(join(dir, "old.sock"))).toBe(false);
   // A new daemon listens on this socket now.
   expect(existsSync(join(dir, "new.sock"))).toBe(true);
@@ -356,4 +382,20 @@ test("an unreadable record is kept if it names a live process by the time it is 
   expect(existsSync(file)).toBe(true);
   writeFileSync(file, "");
   expect(removeRecord(file, null)).toBe(true);
+});
+
+test("a sweep keeps the record of a pane that came back in a new daemon", () => {
+  const dir = instancesDir(env);
+  mkdirSync(dir, { recursive: true });
+  const dead = spawnSync("true").pid!;
+  const socket = join(dir, "7.sock");
+  const record = { pid: dead, socket, tab: null, token: null, startedAt: Date.now() - 60_000 };
+  // The daemon of the pane stopped, and a new daemon shows the pane, with the same id.
+  writeFileSync(join(dir, "6.json"), JSON.stringify({ ...record, socket: join(dir, "6.sock") }));
+  writeFileSync(join(dir, "7.json"), JSON.stringify({ ...record, pid: process.pid }));
+  writeFileSync(socket, "");
+  sweepInstances(env);
+  expect(existsSync(join(dir, "6.json"))).toBe(false);
+  expect(listInstances(env).map(paneIdOf)).toEqual(["7"]);
+  expect(existsSync(socket)).toBe(true);
 });

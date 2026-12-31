@@ -282,6 +282,17 @@ test("a pane whose queue still has documents takes the next ones, not the regist
   ]);
 });
 
+test("the records name the pane of a queue, when the names of the sockets do not", () => {
+  const waiting = [
+    { pid: 7, paneId: "p7", tab: "t", token: null, since: 50, socket: "/s/q-of-p7.sock" },
+  ];
+  const registered = { ...instance(99, "t"), paneId: "p7" };
+  const panes = panesToUse([registered, instance(1, "t")], waiting);
+  expect(panes.map((pane) => pane.socket)).toEqual(["/s/q-of-p7.sock", "/s/1.sock"]);
+  // The process of a pane that starts is the mdb command, not the process that shows the pane.
+  expect(panes[0]).not.toHaveProperty("pid");
+});
+
 const onDevice = (pid: number, tab: string | null, tty: string): InstanceInfo => ({
   ...instance(pid, tab),
   tty,

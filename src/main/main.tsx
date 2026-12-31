@@ -1,4 +1,4 @@
-import { runDaemon } from "./daemon.ts";
+import { runDaemon } from "./daemon-host.ts";
 import { openPane } from "./pane.tsx";
 import { publishPane } from "./publish.ts";
 import { startArgument } from "./start-argument.ts";

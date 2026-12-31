@@ -8,9 +8,9 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { isNumber, isObject, isString, orMissing, orNull } from "../shared/guards.ts";
+import { instancesDir, type PaneFile, paneFile, panePaths } from "./pane-paths.ts";
 
 /**
  * What the control socket understands. 2: folders (`path: null`) and stdin documents.
@@ -19,7 +19,10 @@ import { isNumber, isObject, isString, orMissing, orNull } from "../shared/guard
 export const PROTOCOL = 2;
 
 export interface InstanceInfo {
+  /** The process that shows the pane: the daemon, or the Electron of the pane. */
   pid: number;
+  /** The pane (`paneIdOf`). An older mdb does not write it. */
+  paneId?: string;
   socket: string;
   tab: string | null;
   /**
@@ -37,6 +40,7 @@ function isInstance(value: unknown): value is InstanceInfo {
   return (
     isObject(value) &&
     isNumber(value.pid) &&
+    orMissing(isString)(value.paneId) &&
     isString(value.socket) &&
     orNull(isString)(value.tab) &&
     orMissing(isString)(value.tty) &&
@@ -46,31 +50,20 @@ function isInstance(value: unknown): value is InstanceInfo {
   );
 }
 
-/** The folder where mdb keeps its state. */
-export function stateDir(env: NodeJS.ProcessEnv = process.env): string {
-  const configured = env.XDG_STATE_HOME;
-  const base =
-    configured && isAbsolute(configured)
-      ? configured
-      : join(env.HOME ?? homedir(), ".local", "state");
-  return join(base, "mdb");
-}
-
-export function instancesDir(env: NodeJS.ProcessEnv = process.env): string {
-  return join(stateDir(env), "instances");
+/**
+ * The pane of a record. A record of an older mdb does not name its pane: then the name of its
+ * control socket gives the pane. Null when the socket has a different name.
+ */
+export function paneIdOf(info: Pick<InstanceInfo, "paneId" | "socket">): string | null {
+  if (info.paneId !== undefined) return info.paneId;
+  const file = paneFile(info.socket);
+  return file?.kind === "socket" ? file.id : null;
 }
 
 /**
- * The control socket of a pane. `id` names the record and the socket. It is the process id when
- * the process shows one pane, and is different for each pane when one process shows many.
+ * Writes the record of the pane `id`. The id is the process id when the process shows one pane,
+ * and is different for each pane when one process shows many.
  */
-export function instanceSocket(
-  env: NodeJS.ProcessEnv = process.env,
-  id = String(process.pid),
-): string {
-  return join(instancesDir(env), `${id}.sock`);
-}
-
 export function registerInstance(
   {
     tab,
@@ -80,12 +73,12 @@ export function registerInstance(
   }: { tab: string | null; token: string | null; id?: string; tty?: string },
   env: NodeJS.ProcessEnv = process.env,
 ): InstanceInfo & { withdraw(): void } {
-  const dir = instancesDir(env);
-  mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${id}.json`);
+  mkdirSync(instancesDir(env), { recursive: true });
+  const { record: file, socket } = panePaths(id, env);
   const info: InstanceInfo = {
     pid: process.pid,
-    socket: instanceSocket(env, id),
+    paneId: id,
+    socket,
     tab,
     ...(tty && { tty }),
     token,
@@ -112,12 +105,21 @@ export function alive(pid: number): boolean {
   }
 }
 
+/**
+ * The panes that a running process shows, newest first. It removes nothing: many `mdb` commands
+ * list the panes many times each second. `sweepInstances` removes what stopped processes left.
+ */
 export function listInstances(env: NodeJS.ProcessEnv = process.env): InstanceInfo[] {
-  return readRecords(env, ".json", isInstance, (info) => {
+  return readRecords(env, "record", isInstance).sort((a, b) => b.startedAt - a.startedAt);
+}
+
+/** Removes the records of panes whose process stopped, and their control sockets. */
+export function sweepInstances(env: NodeJS.ProcessEnv = process.env): void {
+  sweepRecords(env, "record", isInstance, (info) => {
     // A pane keeps its id when it moves to a new daemon. The new daemon can already listen on the
     // socket of the dead record: its socket is newer than the dead record.
     if (info?.socket) removeIfOlder(info.socket, info.startedAt);
-  }).sort((a, b) => b.startedAt - a.startedAt);
+  });
 }
 
 /** Removes `file` if it is not newer than `time`. It moves aside first, as in `removeRecord`. */
@@ -171,33 +173,54 @@ export function removeRecord(file: string, seen: { pid: number } | null): boolea
 }
 
 /**
- * The records in the instance folder whose names end in `suffix`, and that `valid` takes. Removes
- * the records of dead processes and unreadable records, and gives each one to `removed` (null
- * when unreadable). A record that `valid` does not take is unreadable.
+ * The files of one kind in the instance folder, each with its record. The record is null when the
+ * file is unreadable, or when `valid` does not take it.
  */
-export function readRecords<T extends { pid: number }>(
+function recordFiles<T>(
   env: NodeJS.ProcessEnv,
-  suffix: string,
+  kind: PaneFile,
   valid: (value: unknown) => value is T,
-  removed: (info: T | null) => void = () => {},
-): T[] {
+): { file: string; info: T | null }[] {
   const dir = instancesDir(env);
   let names: string[];
   try {
-    names = readdirSync(dir).filter((name) => name.endsWith(suffix));
+    names = readdirSync(dir).filter((name) => paneFile(name)?.kind === kind);
   } catch {
     return [];
   }
-  const found: T[] = [];
-  for (const name of names) {
+  return names.map((name) => {
     const file = join(dir, name);
     let info: T | null = null;
     try {
       const value: unknown = JSON.parse(readFileSync(file, "utf8"));
       if (valid(value)) info = value;
     } catch {}
-    if (info && alive(info.pid)) found.push(info);
-    else if (removeRecord(file, info)) removed(info);
+    return { file, info };
+  });
+}
+
+const runs = (info: { pid: number } | null): boolean => info !== null && alive(info.pid);
+
+/** The records of one kind that `valid` takes, and whose process runs. It removes nothing. */
+export function readRecords<T extends { pid: number }>(
+  env: NodeJS.ProcessEnv,
+  kind: PaneFile,
+  valid: (value: unknown) => value is T,
+): T[] {
+  return recordFiles(env, kind, valid).flatMap(({ info }) => (info && runs(info) ? [info] : []));
+}
+
+/**
+ * Removes the records of one kind whose process stopped, and the unreadable records, and gives
+ * each one to `removed` (null when unreadable). A record that `valid` does not take is unreadable.
+ */
+export function sweepRecords<T extends { pid: number }>(
+  env: NodeJS.ProcessEnv,
+  kind: PaneFile,
+  valid: (value: unknown) => value is T,
+  removed: (info: T | null) => void = () => {},
+): void {
+  for (const { file, info } of recordFiles(env, kind, valid)) {
+    if (!runs(info) && removeRecord(file, info)) removed(info);
   }
-  return found;
 }

@@ -3,18 +3,23 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { claimProfile, profileBase } from "../core/profile.ts";
 import type { StartOptions } from "../shared/types.ts";
-import type { RunningPane } from "./daemon-client.ts";
+import type { PaneBackend, ShownPane } from "./pane-session.ts";
 import { PACKAGE_ROOT, pixelDir } from "./paths.ts";
 
 /**
- * Shows mdb in this pane in its own Electron, through the pixel command (MDB_DAEMON=0). `keys` is
- * the stdin of pixel, which reads keys from it.
+ * The backend that shows the pane in its own Electron (MDB_DAEMON=0). It gives no snapshots, and
+ * cannot tell who ended mdb. `keys` is the stdin of pixel, which reads keys from it.
  */
-export function startStandalone(
+export function standaloneBackend(keys: "inherit" | number, env: NodeJS.ProcessEnv): PaneBackend {
+  return { snapshots: false, open: async (start) => startStandalone(start, keys, env) };
+}
+
+/** Shows mdb in this pane in its own Electron, through the pixel command. */
+function startStandalone(
   start: StartOptions,
   keys: "inherit" | number,
   env: NodeJS.ProcessEnv,
-): RunningPane {
+): ShownPane {
   // This process runs as long as mdb, so it holds the folder for mdb.
   const profile = claimProfile(profileBase());
   process.on("exit", () => profile.release());
@@ -26,13 +31,11 @@ export function startStandalone(
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.on(signal, () => child.kill(signal));
   return {
-    exited: new Promise<number>((done) =>
-      child.on("exit", (code, signal) => done(code ?? (signal ? 128 : 0))),
+    exited: new Promise((done) =>
+      child.on("exit", (code, signal) => done({ code: code ?? (signal ? 128 : 0) })),
     ),
     stopped: () => child.exitCode !== null,
     stop: () => child.kill("SIGTERM"),
-    byUser: () => false,
-    openedAt: null,
   };
 }
 

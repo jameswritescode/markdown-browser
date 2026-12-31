@@ -3,7 +3,13 @@ import type { Server, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { openDaemonLog, openInDaemon, type RunningPane } from "../src/cli/daemon-client.ts";
+import {
+  daemonBackend,
+  openDaemonLog,
+  openInDaemon,
+  type RunningPane,
+} from "../src/cli/daemon-client.ts";
+import type { ShownPane } from "../src/cli/pane-session.ts";
 import { listenDaemon, onMessages, send } from "../src/core/daemon.ts";
 import type { DaemonMessage } from "../src/shared/daemon-messages.ts";
 import type { PaneSnapshot, StartOptions } from "../src/shared/types.ts";
@@ -82,9 +88,9 @@ test("a pane opens in the running daemon, and exits with the code that the daemo
   const running = (await openInDaemon(pane, undefined, { path, start: noStart })) as RunningPane;
   await expect.poll(() => daemon.opens.length).toBe(1);
   expect(daemon.opens[0]!.message).toMatchObject({ type: "open-pane", start, tty: pane.tty });
-  expect(running.openedAt!()).toBeNull();
+  expect(running.openedAt()).toBeNull();
   send(daemon.opens[0]!.socket, { type: "opened" });
-  await expect.poll(() => running.openedAt!()).not.toBeNull();
+  await expect.poll(() => running.openedAt()).not.toBeNull();
   send(daemon.opens[0]!.socket, { type: "closed", code: 3 });
   expect(await running.exited).toBe(3);
   expect(running.stopped()).toBe(true);
@@ -366,4 +372,47 @@ test("the daemon log starts in a state folder that is not there yet", () => {
   writeSync(file, "one\n");
   closeSync(file);
   expect(readFileSync(join(state, "new", "mdb", "daemon.log"), "utf8")).toBe("one\n");
+});
+
+test("the daemon backend shows the pane in the daemon, and tells the session what the daemon tells", async () => {
+  const daemon = await fakeDaemon();
+  const { start: _start, ...settings } = pane;
+  const seen: PaneSnapshot[] = [];
+  const resent = vi.fn();
+  const backend = daemonBackend(() => settings, { path, start: noStart });
+  expect(backend.snapshots).toBe(true);
+  const shown = (await backend.open(start, {
+    snapshot: (next) => seen.push(next),
+    stdinSent: () => true,
+    resendStdin: resent,
+  })) as ShownPane;
+  await expect.poll(() => daemon.opens.length).toBe(1);
+  expect(daemon.opens[0]!.message).toMatchObject({ type: "open-pane", start, tty: pane.tty });
+  expect(shown.openedAt!()).toBeNull();
+  send(daemon.opens[0]!.socket, { type: "opened" });
+  await expect.poll(() => shown.openedAt!()).not.toBeNull();
+  send(daemon.opens[0]!.socket, { type: "snapshot", snapshot });
+  await expect.poll(() => seen).toEqual([snapshot]);
+  expect(shown.stopped()).toBe(false);
+  send(daemon.opens[0]!.socket, { type: "closed", code: 3, quit: true });
+  expect(await shown.exited).toEqual({ code: 3, byUser: true });
+  expect(shown.stopped()).toBe(true);
+});
+
+test("the daemon backend tells that a pane which the terminal took away was not ended by the user", async () => {
+  const daemon = await fakeDaemon();
+  const { start: _start, ...settings } = pane;
+  const events = { snapshot: () => {}, stdinSent: () => false, resendStdin: () => {} };
+  const backend = daemonBackend(() => settings, { path, start: noStart });
+  const shown = (await backend.open(start, events)) as ShownPane;
+  await expect.poll(() => daemon.opens.length).toBe(1);
+  send(daemon.opens[0]!.socket, { type: "closed", code: 0 });
+  expect(await shown.exited).toEqual({ code: 0, byUser: false });
+});
+
+test("the daemon backend does not open a pane that has no terminal", async () => {
+  const events = { snapshot: () => {}, stdinSent: () => false, resendStdin: () => {} };
+  const backend = daemonBackend(() => null, { path, start: noStart });
+  expect(await backend.open(start, events)).toBe(1);
+  expect(process.stderr.write).toHaveBeenCalledWith("mdb: no terminal to show mdb in\n");
 });
