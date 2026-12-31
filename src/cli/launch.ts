@@ -1,17 +1,30 @@
-import { basename, isAbsolute } from "node:path";
-import { type InstanceInfo, PROTOCOL } from "../core/registry.ts";
-import type { WaitingInfo } from "../core/waiting.ts";
-import type { Direction, Launch, Render } from "../shared/types.ts";
+import { isAbsolute } from "node:path";
+import { type Direction, type Launch, type Render, VALUE_FLAGS } from "../core/args.ts";
+import { type InstanceInfo, PROTOCOL, paneIdOf } from "../core/registry.ts";
+import { type WaitingInfo, waitingPaneId } from "../core/waiting.ts";
+import type { ControlOk, ControlResult } from "../shared/control-messages.ts";
+
+/**
+ * A pane that takes a document: a pane that runs, on its control socket, or a pane that starts,
+ * on the queue of its `mdb` command. It has no process: a different process serves each kind.
+ */
+export interface OpenTarget {
+  socket: string;
+  tab: string | null;
+  tty?: string;
+  protocol?: number;
+  startedAt: number;
+}
 
 export type Action =
   | { kind: "here" }
-  | { kind: "reuse"; instance: InstanceInfo }
+  | { kind: "reuse"; instance: OpenTarget }
   | { kind: "split"; direction: Direction };
 
 export interface Situation {
   tty: boolean;
   tab: string | null;
-  instances: InstanceInfo[];
+  instances: OpenTarget[];
 }
 
 export function chooseAction(launch: Launch, situation: Situation): Action {
@@ -52,19 +65,6 @@ export function splitCommand(
   return command;
 }
 
-const VALUE_FLAGS = new Set([
-  "--split",
-  "--size",
-  "--heading",
-  "--tab",
-  "--title",
-  "--wait-token",
-  "--fps",
-  "--frames",
-  "--present",
-  "--resume",
-]);
-
 /** The variables that tell pixel how to draw. */
 export function pixelEnv(render: Render): Record<string, string> {
   const env: Record<string, string> = {};
@@ -100,25 +100,18 @@ export function wantsComments(argv: string[]): boolean {
  * The panes that can take a document: the running ones, and the new ones that wait to start and
  * take documents for later. Newest first, so a document goes to the newest pane of a tab.
  */
-export function panesToUse(instances: InstanceInfo[], waiting: WaitingInfo[]): InstanceInfo[] {
-  const later = waiting.flatMap((info): InstanceInfo[] =>
-    info.socket
-      ? [
-          {
-            pid: info.pid,
-            socket: info.socket,
-            tab: info.tab,
-            token: info.token,
-            protocol: PROTOCOL,
-            startedAt: info.since,
-          },
-        ]
-      : [],
-  );
+export function panesToUse(instances: InstanceInfo[], waiting: WaitingInfo[]): OpenTarget[] {
+  const queues = waiting.filter((info) => info.socket !== undefined);
+  const later = queues.map((info): OpenTarget => ({
+    socket: info.socket!,
+    tab: info.tab,
+    protocol: PROTOCOL,
+    startedAt: info.since,
+  }));
   // A pane that registered, but still gives its kept documents to the pane, takes the next ones
   // in its queue too: then they open in order.
-  const queued = new Set(later.map((pane) => `${pane.pid}.sock`));
-  const running = instances.filter((pane) => !queued.has(basename(pane.socket)));
+  const queued = new Set(queues.map(waitingPaneId));
+  const running = instances.filter((pane) => !queued.has(paneIdOf(pane) ?? ""));
   return [...running, ...later].sort((a, b) => b.startedAt - a.startedAt);
 }
 
@@ -136,10 +129,10 @@ export interface ListedPane {
  * cannot tell where it is.
  */
 export function panesInTab(
-  panes: InstanceInfo[],
+  panes: OpenTarget[],
   tab: string,
   listed: ListedPane[] | null,
-): InstanceInfo[] {
+): OpenTarget[] {
   const shown = listed?.filter((pane) => pane.tab === tab) ?? [];
   if (shown.length === 0 || shown.some((pane) => pane.tty === null)) return panes;
   const devices = new Set(shown.map((pane) => pane.tty));
@@ -147,7 +140,7 @@ export function panesInTab(
 }
 
 /** The line the CLI prints after a reused mdb pane answers. */
-export function reuseLine(result: unknown, shown: string): string {
+export function reuseLine(result: ControlResult | undefined, shown: string): string {
   if (result === "queued")
     return `mdb: will open ${shown} in the new mdb pane when the terminal shows it`;
   if (result === "tab") return `mdb: opened ${shown} in a tab in the mdb pane`;
@@ -158,10 +151,7 @@ export function reuseLine(result: unknown, shown: string): string {
 }
 
 /** The warning for a heading that matched nothing in the document mdb opened. */
-export function headingWarning(
-  reply: Record<string, unknown>,
-  heading: string | null,
-): string | null {
+export function headingWarning(reply: ControlOk, heading: string | null): string | null {
   return heading && reply.heading === false ? `mdb: no heading matches "${heading}"` : null;
 }
 

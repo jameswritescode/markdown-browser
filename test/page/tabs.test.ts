@@ -255,3 +255,30 @@ test("tabs open, switch, keep their own state, show file changes, and close", as
   await page.key("w", ["control"]);
   await expect.poll(() => page.log).toContain("quit");
 });
+
+test("a jump to a heading stays in the front tab when a different tab has the same heading", async () => {
+  const filler = (name: string) =>
+    Array.from({ length: 60 }, (_, i) => `Paragraph ${i} of ${name}.\n\n`).join("");
+  makeFiles({
+    "build/page-files/tabs-same/one.md": `# One\n\n## Shared\n\n${filler("one")}`,
+    "build/page-files/tabs-same/two.md": `# Two\n\n[Jump](#shared)\n\n${filler("two")}## Shared\n\n${filler("the end of two")}`,
+  });
+  page = await openPage({ args: ["build/page-files/tabs-same/one.md"], height: 700 });
+  await expect.poll(() => page.eval("document.title")).toBe("One");
+  const front = `Math.round(document.querySelector('.tab-pane:not(.background) #shared').getBoundingClientRect().top)`;
+  expect(
+    await page.eval(
+      "(() => { const path = location.pathname.replace(/dist\\/page\\/index.html$/, 'build/page-files/tabs-same/two.md'); return window.mdbRemote.open({ path, root: path.slice(0, path.lastIndexOf('/')), heading: 'Shared', mode: 'tab' }) })()",
+    ),
+  ).toEqual({ heading: true, result: "tab" });
+  await expect.poll(() => page.eval(`[document.title, ${front}]`)).toEqual(["Two", 48]);
+  await page.shot("same-heading");
+  await page.key("g");
+  await expect
+    .poll(() =>
+      page.eval(`document.querySelector('.tab-pane:not(.background) .reader-scroll').scrollTop`),
+    )
+    .toBe(0);
+  await page.click(".tab-pane:not(.background) .markdown-body a[href='#shared']");
+  await expect.poll(() => page.eval(front)).toBe(48);
+});

@@ -1,10 +1,18 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { commentsCommand } from "../src/cli/comments.ts";
-import { makeAnchor } from "../src/core/anchor.ts";
+import { makeAnchor } from "../src/shared/anchor.ts";
 import { changeComments, commentsDir, readComments } from "../src/core/comments.ts";
 import { sourceText } from "../src/core/source-text.ts";
 import type { CommentThread } from "../src/shared/types.ts";
@@ -94,6 +102,29 @@ test("lists the threads that wait for the agent, with the lines of the file as i
 Also: ${other} has 1 thread that waits for you.
 `,
   });
+});
+
+test("the example in the skill is what the command shows", async () => {
+  const skill = readFileSync(join(import.meta.dirname, "../skill/SKILL.md"), "utf8");
+  const part = skill.slice(skill.indexOf("## Address the comments of the user"));
+  const blocks = [...part.matchAll(/^```(\w*)\n([^]*?)^```$/gm)];
+  const example = blocks.find(([, language]) => language === "")![2];
+
+  const text = `${"\n".repeat(41)}We migrate all users at once.\n`;
+  writeFileSync(plan, text);
+  const id = await comment(
+    "Why not in stages? What's the rollback?",
+    "migrate all users at once",
+    null,
+    plan,
+    text,
+  );
+  const other = join(dir, "x.md");
+  writeFileSync(other, "Some words\n");
+  await comment("Hm", "words", null, other, "Some words\n");
+
+  const { out } = await run([]);
+  expect(out.replace(id, "k7f2").replace(other, "/Users/me/.claude/plans/x.md")).toBe(example);
 });
 
 test("a passage with new text is outdated, near a line", async () => {

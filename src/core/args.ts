@@ -1,12 +1,58 @@
 import { statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { Background, Direction, Frames, Launch, Present, Render } from "../shared/types.ts";
+import { isNumber, isObject, isString, orNull } from "../shared/guards.ts";
+import type { Background, StartOptions } from "../shared/types.ts";
 import { isMarkdownPath } from "./scan.ts";
+
+export type Direction = "right" | "left" | "down" | "up";
+
+/** How pixel sends frames to the terminal: shared memory, a file, or in the escape codes. */
+export type Frames = "shared" | "file" | "inline";
+
+/** What pixel sends for a new frame: the whole frame, the changed parts, or a kitty animation frame. */
+export type Present = "full" | "patched" | "animation";
+
+/** How pixel draws. Null leaves the choice to pixel. */
+export interface Render {
+  fps: number | null;
+  frames: Frames | null;
+  present: Present | null;
+}
+
+export interface Launch {
+  start: StartOptions;
+  split: Direction | null;
+  size: number | null;
+  fresh: boolean;
+  /** Show the file in the reused pane's current tab, not a new tab. */
+  replace: boolean;
+  /** Read markdown from stdin (`-`). */
+  stdin: boolean;
+  /** The stdin document's title, from `--title`. */
+  title: string | null;
+  /** A file or folder was named. A plain pipe then is not read. */
+  pathGiven: boolean;
+  render: Render;
+  /** The id of the saved tabs to start from (`--resume`), when the terminal starts mdb again. */
+  resume: string | null;
+}
 
 const DIRECTIONS: readonly string[] = ["right", "left", "down", "up"];
 const FRAMES: readonly string[] = ["shared", "file", "inline"];
 const PRESENTS: readonly string[] = ["full", "patched", "animation"];
-const VALUE_FLAGS = new Set([
+
+/** True for render options that came from a file. */
+export function isRender(value: unknown): value is Render {
+  if (!isObject(value)) return false;
+  const { fps, frames, present } = value;
+  return (
+    orNull(isNumber)(fps) &&
+    (frames === null || (isString(frames) && FRAMES.includes(frames))) &&
+    (present === null || (isString(present) && PRESENTS.includes(present)))
+  );
+}
+/** The options that take a value. */
+export const VALUE_FLAGS = new Set([
   "--split",
   "--size",
   "--heading",
@@ -28,7 +74,7 @@ export function parseArgs(
   let fresh = false;
   let replace = false;
   let stdin = false;
-  const values = new Map<string, string | undefined>();
+  const values = new Map<string, string>();
   const paths: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -38,9 +84,12 @@ export function parseArgs(
     else if (arg === "--replace") replace = true;
     else if (arg === "-") stdin = true;
     else if (VALUE_FLAGS.has(flag)) {
-      const value = inline ?? argv[i + 1];
-      if (inline === undefined && value !== undefined) i++;
-      values.set(flag, value?.startsWith("--") ? undefined : value);
+      // The next option is not a value. An option with no value has the empty value, which no
+      // option takes.
+      const value = inline ?? argv[i + 1] ?? "";
+      const given = !value.startsWith("--");
+      if (inline === undefined && given && i + 1 < argv.length) i++;
+      values.set(flag, given ? value : "");
     } else if (arg.startsWith("-")) return { error: `mdb: unknown option ${arg}` };
     else paths.push(arg);
   }
@@ -100,7 +149,7 @@ export function parseArgs(
 }
 
 function renderOptions(
-  values: Map<string, string | undefined>,
+  values: Map<string, string>,
   env: NodeJS.ProcessEnv,
 ): Render | { error: string } {
   const given = (flag: string, variable: string): [string, string | undefined] =>

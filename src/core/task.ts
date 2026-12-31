@@ -1,7 +1,7 @@
 import { open } from "node:fs/promises";
+import { isStdinKey } from "../shared/stdin-key.ts";
 import type { ToggleResult } from "../shared/types.ts";
 import { stampOf } from "./stamp.ts";
-import { isStdinKey } from "./stdin.ts";
 
 const CHANGED: ToggleResult = { ok: false, problem: "The file changed. Try again." };
 const CANNOT_WRITE: ToggleResult = { ok: false, problem: "Cannot write to the file." };

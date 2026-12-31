@@ -6,6 +6,7 @@ import { parseArgs } from "../core/args.ts";
 import type { PaneSnapshot } from "../shared/types.ts";
 import { attachIpc } from "../main/ipc.ts";
 import { lockNavigation } from "../main/navigation.ts";
+import { publishPane } from "../main/publish.ts";
 import { retry } from "./retry.ts";
 
 export type Modifier = "meta" | "control" | "shift" | "alt";
@@ -33,6 +34,11 @@ export interface PageConfig {
    * problem that the opener reports.
    */
   cannotOpenLinks?: boolean | string;
+  /**
+   * Publishes the page as mdb publishes a pane: a record in the registry and a control socket, in
+   * the state folder. The twin is not published.
+   */
+  publish?: boolean;
 }
 
 export interface PageEvents {
@@ -89,6 +95,7 @@ export async function openPage(config: PageConfig, events: PageEvents) {
   const clipboard: string[] = [];
   const opened: string[] = [];
   const start = config.snapshot ? { ...parsed.start, snapshot: config.snapshot } : parsed.start;
+  let withdraw: (() => void) | null = null;
   attachIpc(start, contents, {
     copy: (text) => clipboard.push(text),
     openExternal: async (url) => {
@@ -99,7 +106,13 @@ export async function openPage(config: PageConfig, events: PageEvents) {
       return { opened: true };
     },
     quit: () => events.quit(),
+    ready: () => {
+      // The window has no terminal.
+      const pane = { contents: () => contents, root: { tty: undefined } };
+      if (config.publish) withdraw ??= publishPane(pane, start);
+    },
   });
+  contents.on("destroyed", () => withdraw?.());
   const pageUrl = pathToFileURL(join(__dirname, "..", "..", "dist", "page", "index.html")).href;
   lockNavigation(contents, pageUrl);
   await win.loadURL(pageUrl);

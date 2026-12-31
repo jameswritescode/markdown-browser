@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { themeVariables } from "../src/core/theme.ts";
+import { themeVariables } from "../src/page/theme.ts";
 
 const t = { background: [30, 30, 30], foreground: [220, 220, 220], ansi: [] };
 

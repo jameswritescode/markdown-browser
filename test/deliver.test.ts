@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { deliverQueued, sendWhenStarted, waitForSplit } from "../src/cli/deliver.ts";
+import type { Launch } from "../src/core/args.ts";
 import { sendControl, serveControl } from "../src/core/control.ts";
 import { queueDocuments } from "../src/core/queue.ts";
-import { instanceSocket, instancesDir, registerInstance } from "../src/core/registry.ts";
+import { panePaths } from "../src/core/pane-paths.ts";
+import { registerInstance } from "../src/core/registry.ts";
 import { markWaiting } from "../src/core/waiting.ts";
-import type { Launch } from "../src/shared/types.ts";
 
 let state: string;
 const saved = process.env.XDG_STATE_HOME;
@@ -70,7 +71,7 @@ const open = (path: string) => ({
 
 /** A queue for the pane `id`, with one document in it. */
 async function queueWithDocument(id: string) {
-  const queue = (await queueDocuments(join(instancesDir(), `${id}.queue.sock`)))!;
+  const queue = (await queueDocuments(panePaths(id).queue))!;
   await sendControl(queue.socket, open("/a.md"));
   return queue;
 }
@@ -110,7 +111,7 @@ test("a pane that registers after the give-up time still gets the kept documents
   );
   await new Promise((done) => setTimeout(done, 400));
   const got: (string | null)[] = [];
-  const server = await serveControl(instanceSocket(process.env, "42"), async (message) => {
+  const server = await serveControl(panePaths("42").socket, async (message) => {
     got.push(message.path);
     return { ok: true, heading: null, result: "tab" };
   });

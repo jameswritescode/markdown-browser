@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { accessSync, constants, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import type { Launch } from "../core/args.ts";
 import {
   expireResumes,
   type ResumeState,
@@ -9,7 +10,7 @@ import {
   saveResume,
   validResumeId,
 } from "../core/resume.ts";
-import type { Launch, PaneSnapshot } from "../shared/types.ts";
+import type { PaneSnapshot } from "../shared/types.ts";
 import { BIN } from "./paths.ts";
 
 /** What the terminal has, to start this mdb again with its tabs after the terminal started again. */

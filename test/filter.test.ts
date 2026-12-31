@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { filterDocs } from "../src/core/filter.ts";
+import { filterDocs } from "../src/shared/filter.ts";
 import { scanDocs } from "../src/core/scan.ts";
 import { FIXTURES } from "./helpers.ts";
 

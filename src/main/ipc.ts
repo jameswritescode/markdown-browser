@@ -4,18 +4,22 @@ import { classifyLink, isOpenableUrl } from "../core/links.ts";
 import { loadDoc, renderStdinDoc } from "../core/render.ts";
 import { scanDocs } from "../core/scan.ts";
 import { searchDocs } from "../core/search.ts";
-import { type StdinDoc, StdinStore, docPathFor, isStdinKey } from "../core/stdin.ts";
+import { type StdinDoc, StdinStore, docPathFor } from "../core/stdin.ts";
 import { toggleTask } from "../core/task.ts";
-import type {
-  CommentChange,
-  CommentResult,
-  OpenResult,
-  ScanResult,
-  StartOptions,
-} from "../shared/types.ts";
+import {
+  INVOKE,
+  type Invoke,
+  type MdbBridge,
+  PUSH,
+  type Push,
+  type PushArgs,
+  SEND,
+  type Send,
+} from "../shared/bridge.ts";
+import { NO_STDIN_COMMENTS } from "../shared/comments-state.ts";
+import { isStdinKey } from "../shared/stdin-key.ts";
+import type { OpenResult, ScanResult, StartOptions } from "../shared/types.ts";
 import { CommentsWatcher, DocWatchers, FolderWatchers } from "./watcher.ts";
-
-const NO_STDIN_COMMENTS = "no comments on piped documents";
 
 /** What a page asks of the pane that shows it. */
 export interface PaneHooks {
@@ -40,13 +44,9 @@ class PageSession {
     readonly contents: WebContents,
     readonly hooks: PaneHooks,
   ) {
-    this.watchers = new DocWatchers((path) => this.send("mdb:changed", path));
-    this.folders = new FolderWatchers((root) => this.send("mdb:folder-changed", root));
-    this.comments = new CommentsWatcher(commentsDir(), () => this.send("mdb:comments-changed"));
-  }
-
-  send(channel: string, ...values: string[]): void {
-    if (!this.contents.isDestroyed()) this.contents.send(channel, ...values);
+    this.watchers = new DocWatchers((path) => push(contents, "onChanged", path));
+    this.folders = new FolderWatchers((root) => push(contents, "onFolderChanged", root));
+    this.comments = new CommentsWatcher(commentsDir(), () => push(contents, "onCommentsChanged"));
   }
 
   scan(dir: string, fresh = false): Promise<ScanResult> {
@@ -98,10 +98,41 @@ export function stdinDocs(contents: WebContents, keys: string[]): Record<string,
   return docs;
 }
 
+/** Sends an event of the bridge to the page in `contents`. */
+export function push<K extends Push>(contents: WebContents, name: K, ...args: PushArgs<K>): void {
+  if (!contents.isDestroyed()) contents.send(PUSH[name], ...args);
+}
+
 function sessionOf(event: { sender: WebContents }): PageSession {
   const session = sessions.get(event.sender);
   if (!session) throw new Error("mdb: no pane for this page");
   return session;
+}
+
+type Answer<K extends Invoke> = Awaited<ReturnType<MdbBridge[K]>>;
+
+/** Answers a call of the bridge. `session` gives the state of the page, and throws with no pane. */
+function handle<K extends Invoke>(
+  name: K,
+  run: (
+    session: () => PageSession,
+    ...args: Parameters<MdbBridge[K]>
+  ) => Answer<K> | Promise<Answer<K>>,
+): void {
+  ipcMain.handle(INVOKE[name], (event, ...args) =>
+    run(() => sessionOf(event), ...(args as Parameters<MdbBridge[K]>)),
+  );
+}
+
+/** Takes a call of the bridge that has no answer. It ignores a page with no pane. */
+function on<K extends Send>(
+  name: K,
+  run: (session: PageSession, ...args: Parameters<MdbBridge[K]>) => void,
+): void {
+  ipcMain.on(SEND[name], (event: IpcMainEvent, ...args: unknown[]) => {
+    const session = sessions.get(event.sender);
+    if (session) run(session, ...(args as Parameters<MdbBridge[K]>));
+  });
 }
 
 let registered = false;
@@ -109,63 +140,50 @@ let registered = false;
 function registerHandlers(): void {
   if (registered) return;
   registered = true;
-  ipcMain.handle("mdb:start", (event) => sessionOf(event).options);
-  ipcMain.handle("mdb:scan", (event, dir: string) => sessionOf(event).scan(dir, true));
-  ipcMain.handle("mdb:search", async (event, dir: string, query: string) =>
-    searchDocs((await sessionOf(event).scan(dir)).docs, query),
+  handle("start", (session) => session().options);
+  handle("scan", (session, dir) => session().scan(dir, true));
+  handle("search", async (session, dir, query) =>
+    searchDocs((await session().scan(dir)).docs, query),
   );
-  ipcMain.handle("mdb:render", (event, path: string) => {
+  handle("render", (session, path) => {
     if (!isStdinKey(path)) return loadDoc(path);
-    const doc = sessionOf(event).stdin.get(path);
+    const doc = session().stdin.get(path);
     return doc ? renderStdinDoc(path, doc) : { missing: true, path };
   });
-  ipcMain.handle("mdb:classify", (event, href: string, docPath: string) => {
-    const doc = isStdinKey(docPath) ? sessionOf(event).stdin.get(docPath) : null;
+  handle("classifyLink", (session, href, docPath) => {
+    const doc = isStdinKey(docPath) ? session().stdin.get(docPath) : null;
     return classifyLink(href, doc ? docPathFor(doc) : docPath);
   });
-  ipcMain.handle("mdb:open-external", (event, url: string): OpenResult | Promise<OpenResult> =>
-    isOpenableUrl(url) ? sessionOf(event).hooks.openExternal(url) : { opened: false },
+  handle("openExternal", (session, url) =>
+    isOpenableUrl(url) ? session().hooks.openExternal(url) : { opened: false },
   );
-  ipcMain.handle("mdb:put-stdin", (event, key: string, doc: StdinDoc) => {
-    const session = sessionOf(event);
-    const known = session.stdin.has(key);
-    if (session.stdin.put(key, doc) && known) session.send("mdb:changed", key);
+  handle("putStdin", (session, key, doc) => {
+    const page = session();
+    const known = page.stdin.has(key);
+    if (page.stdin.put(key, doc) && known) push(page.contents, "onChanged", key);
   });
-  ipcMain.handle(
-    "mdb:toggle-task",
-    (event, path: string, stamp: string, offset: number, checked: boolean) => {
-      sessionOf(event);
-      return toggleTask(path, stamp, offset, checked);
-    },
-  );
-  ipcMain.handle("mdb:comments", (event, path: string) => {
-    sessionOf(event);
+  handle("toggleTask", (session, path, stamp, offset, checked) => {
+    session();
+    return toggleTask(path, stamp, offset, checked);
+  });
+  handle("comments", (session, path) => {
+    session();
     return isStdinKey(path) ? { problem: NO_STDIN_COMMENTS } : readComments(path);
   });
   // No check for a pane: a page that goes away can still save the draft of a comment.
-  ipcMain.handle(
-    "mdb:change-comments",
-    (_event, path: string, change: CommentChange): CommentResult | Promise<CommentResult> =>
-      isStdinKey(path)
-        ? { ok: false, reason: "failed", problem: NO_STDIN_COMMENTS }
-        : changeComments(path, change),
+  handle("changeComments", (_session, path, change) =>
+    isStdinKey(path)
+      ? { ok: false, reason: "failed", problem: NO_STDIN_COMMENTS }
+      : changeComments(path, change),
   );
-  // The send handlers ignore a page with no pane: they cannot answer with an error.
-  const on = (channel: string, handle: (session: PageSession, ...args: never[]) => void) =>
-    ipcMain.on(channel, (event: IpcMainEvent, ...args: unknown[]) => {
-      const session = sessions.get(event.sender);
-      if (session) handle(session, ...(args as never[]));
-    });
-  on("mdb:forget-stdin", (session, keys: string[]) => {
+  on("forgetStdin", (session, keys) => {
     for (const key of keys) session.stdin.forget(key);
   });
   // fs.watch on a stdin key would fail and retry for ever.
-  on("mdb:watch", (session, paths: string[]) =>
-    session.watchers.set(paths.filter((path) => !isStdinKey(path))),
-  );
-  on("mdb:watch-folders", (session, roots: string[]) => session.folders.set(roots));
-  on("mdb:reveal", (_session, path: string) => shell.showItemInFolder(path));
-  on("mdb:copy", (session, text: string) => session.hooks.copy(text));
-  on("mdb:ready", (session) => session.hooks.ready?.());
-  on("mdb:quit", (session) => session.hooks.quit());
+  on("watch", (session, paths) => session.watchers.set(paths.filter((path) => !isStdinKey(path))));
+  on("watchFolders", (session, roots) => session.folders.set(roots));
+  on("reveal", (_session, path) => shell.showItemInFolder(path));
+  on("copy", (session, text) => session.hooks.copy(text));
+  on("ready", (session) => session.hooks.ready?.());
+  on("quit", (session) => session.hooks.quit());
 }

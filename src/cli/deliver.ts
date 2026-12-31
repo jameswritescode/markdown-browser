@@ -1,8 +1,11 @@
-import { type StdinContent, sendControl } from "../core/control.ts";
+import type { Launch } from "../core/args.ts";
+import { sendControl } from "../core/control.ts";
 import type { LostDocument, Queue } from "../core/queue.ts";
-import { instanceSocket, listInstances } from "../core/registry.ts";
+import { panePaths } from "../core/pane-paths.ts";
+import { listInstances, paneIdOf } from "../core/registry.ts";
 import { listWaiting, longWait, stillWaits, type WaitingInfo } from "../core/waiting.ts";
-import type { Launch } from "../shared/types.ts";
+import type { ControlOk, OpenMessage } from "../shared/control-messages.ts";
+import type { StdinContent } from "../shared/remote.ts";
 
 export const REGISTER_TIMEOUT_MS = 15_000;
 // The daemon shows a pane, and then loads its page while it shows the next panes.
@@ -13,18 +16,33 @@ export const WAITING_NOTE = "mdb starts when the terminal shows the pane";
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** What the delivery uses of the process of the `mdb` command. */
+export interface DeliverIo {
+  /** The environment. It names the state folder. */
+  env: NodeJS.ProcessEnv;
+  /** Writes one line for the user, to stderr. */
+  warn(line: string): void;
+}
+
+const PROCESS_IO: DeliverIo = {
+  get env() {
+    return process.env;
+  },
+  warn: (line) => void process.stderr.write(`${line}\n`),
+};
+
 /** The control message that opens the document of `launch`, or the stdin document. */
 export function openMessage(
   launch: Launch,
   content: StdinContent | null,
   token: string | null = null,
-) {
+): OpenMessage {
   return {
-    cmd: "open" as const,
+    cmd: "open",
     path: content ? content.key : launch.start.openPath,
     root: launch.start.root,
     heading: launch.start.heading,
-    mode: launch.replace ? ("replace" as const) : ("tab" as const),
+    mode: launch.replace ? "replace" : "tab",
     ...(content ? { content } : {}),
     ...(token ? { token } : {}),
   };
@@ -41,7 +59,8 @@ export async function sendWhenStarted(
   content: StdinContent,
   stopped: () => boolean,
   openedAt: (() => number | null) | null = null,
-): Promise<{ reply: Record<string, unknown> } | { problem: string } | null> {
+  io: DeliverIo = PROCESS_IO,
+): Promise<{ reply: ControlOk } | { problem: string } | null> {
   const limit = openedAt ? DAEMON_REGISTER_MS : REGISTER_TIMEOUT_MS;
   let deadline = Date.now() + limit;
   let told = false;
@@ -49,15 +68,15 @@ export async function sendWhenStarted(
   while (Date.now() < deadline) {
     if (stopped()) return null;
     if (openedAt) deadline = (openedAt() ?? Date.now()) + limit;
-    const waiting = listWaiting().find((found) => found.token === token);
+    const waiting = listWaiting(io.env).find((found) => found.token === token);
     deadline = extend(deadline, waiting);
     if (waiting && stillWaits(waiting)) {
       if (!told && longWait(waiting)) {
-        process.stderr.write(`mdb: ${WAITING_NOTE}\n`);
+        io.warn(`mdb: ${WAITING_NOTE}`);
         told = true;
       }
     }
-    const instance = listInstances().find((found) => found.token === token);
+    const instance = listInstances(io.env).find((found) => found.token === token);
     if (instance) {
       try {
         const reply = await sendControl(instance.socket, openMessage(launch, content, token));
@@ -128,9 +147,9 @@ export async function deliverQueued(
   stopped: () => boolean,
   openedAt: (() => number | null) | null,
   giveUpMs = QUEUE_GIVE_UP_MS,
+  io: Pick<DeliverIo, "env"> = PROCESS_IO,
 ): Promise<LostDocument[]> {
-  const socket = instanceSocket(process.env, paneId);
-  const registered = () => listInstances().some((instance) => instance.socket === socket);
+  const registered = () => listInstances(io.env).some((instance) => paneIdOf(instance) === paneId);
   const begun = Date.now();
   const deadline = () => (openedAt?.() ?? (openedAt ? Date.now() : begun)) + giveUpMs;
   while (!stopped() && Date.now() < deadline() && !registered()) await sleep(100);
@@ -143,7 +162,7 @@ export async function deliverQueued(
     return (queue?.kept() ?? []).map((message) => ({ message, reason }));
   }
   // Until the kept documents are in the pane, later documents go through the queue too, in order.
-  const lost = (await queue?.deliverTo(socket)) ?? [];
+  const lost = (await queue?.deliverTo(panePaths(paneId, io.env).socket)) ?? [];
   stopWaiting();
   return lost;
 }

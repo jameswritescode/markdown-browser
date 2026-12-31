@@ -9,7 +9,6 @@ import {
   claimStart,
   connectDaemon,
   daemonSocket,
-  type DaemonMessage,
   listenDaemon,
   onMessages,
   Restarts,
@@ -17,6 +16,7 @@ import {
   send,
   takesOver,
 } from "../src/core/daemon.ts";
+import type { DaemonMessage } from "../src/shared/daemon-messages.ts";
 import type { PaneSnapshot, StartOptions, TabSnapshot } from "../src/shared/types.ts";
 
 let state: string;
@@ -64,6 +64,27 @@ test("a client and the daemon send messages both ways, one JSON object on each l
   const atClient = next(client);
   send(accepted[0]!, { type: "error", message: "a\nb" });
   expect(await atClient).toEqual({ type: "error", message: "a\nb" });
+});
+
+test("a line that is not a message is not handled, and the next message is", async () => {
+  const accepted: Socket[] = [];
+  const server = await listenDaemon(path, (socket) => accepted.push(socket));
+  closers.push(() => server.close());
+  const client = (await connectDaemon(path))!;
+  closers.push(() => client.destroy());
+  await expect.poll(() => accepted.length).toBe(1);
+
+  const got: DaemonMessage[] = [];
+  const unread: unknown[] = [];
+  onMessages(
+    accepted[0]!,
+    (message) => got.push(message),
+    (value) => unread.push(value),
+  );
+  client.write('{not json\n{"type":"later"}\n{"type":"closed","code":"3"}\n');
+  client.write('{"type":"closed","code":3,"later":true}\n');
+  await expect.poll(() => got).toEqual([{ type: "closed", code: 3, later: true }]);
+  expect(unread).toEqual([undefined, { type: "later" }, { type: "closed", code: "3" }]);
 });
 
 test("a second daemon cannot take the socket of a running one, but takes a stale socket", async () => {

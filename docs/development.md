@@ -30,6 +30,16 @@ To learn how mdb works, read [mdb architecture](architecture.md).
 
 The `dist/` folder is not in git. `pnpm build` makes it.
 
+### DevTools
+
+The DevTools of the page are off. To turn them on for one pane, set `MDB_DEVTOOLS=1` on the `mdb` command that shows mdb in that pane. Then press F12 in the pane:
+
+```sh
+MDB_DEVTOOLS=1 pnpm live docs/showcase.md
+```
+
+mdb reads the variable from the environment of that command, so a daemon that runs already can show the pane. A pane that mdb opens with `--split` does not get the variable: the terminal starts that pane with its own environment.
+
 ## Install from a local copy
 
 This install uses the code in your copy of the repository. The `mdb` command runs that code directly. It has the same name as the npm package, so it replaces an npm install with pnpm. To go back, install from npm again.
@@ -64,6 +74,8 @@ Usually, you do not need to install again. But if the `bin` path in `package.jso
 
 Dependabot opens pull requests each week for the npm packages and the GitHub Actions. `.github/dependabot.yml` has the settings. It groups the minor and patch updates of the dev dependencies into one pull request.
 
+The build puts the markdown, highlight, and diagram packages into `dist/`, so they are dev dependencies too: a user who installs mdb does not need them. Only the packages that mdb loads when it runs are in `dependencies`: pixel and React. Dependabot does not put the packages of the build into the group, so each of their updates gets its own pull request.
+
 The "Dependabot auto-merge" workflow turns on auto-merge for these updates:
 
 - Patch updates.
@@ -96,7 +108,7 @@ Publish only from `main`.
    git push --follow-tags
    ```
 
-   The "Publish" workflow runs the checks and publishes the package. It stops if the tag is not on `main`, or if the tag does not agree with the version in `package.json`.
+   The "Publish" workflow runs the checks of the "CI" workflow, on macOS and on Linux. If they pass, it publishes the package. It stops before the checks if the tag is not on `main`, or if the tag does not agree with the version in `package.json`.
 
 The workflow publishes to npm as a trusted publisher, so it needs no token. The package settings on npmjs.com must name this repository and `publish.yml` as the trusted publisher.
 
@@ -121,4 +133,4 @@ npm lets you add a trusted publisher only to a package that exists. So publish t
 For the full guide, read [Testing mdb](testing.md).
 
 - `pnpm test:page` builds mdb, then runs the page tests in `test/page/`. A page test opens the mdb page in an offscreen window, pushes keys, and checks the page.
-- `pnpm test:smoke` builds mdb, then starts it in a pseudo-terminal, with the daemon and with its own Electron. It makes sure that mdb draws, stays open, and writes no errors to its logs. `pnpm smoke [file or folder]` runs one smoke test and prints what it found.
+- `pnpm test:smoke` builds mdb, then starts it in a pseudo-terminal, with the daemon and with its own Electron. It makes sure that mdb draws, stays open, and writes no errors to its logs. It also kills and upgrades a daemon, and makes sure that the panes come back. `pnpm smoke [file or folder]` runs one smoke test and prints what it found.

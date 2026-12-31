@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { findHeading } from "../src/core/heading.ts";
+import { findHeading } from "../src/shared/heading.ts";
 
 const outline = [
   { level: 1, text: "Release notes", id: "release-notes" },

@@ -8,40 +8,23 @@ import {
   WebView,
   type WebViewHandle,
 } from "@zenbu-labs/pixel";
-import { screen, type WebContents } from "@zenbu-labs/pixel/electron";
+import { app, screen, type WebContents } from "@zenbu-labs/pixel/electron";
 import { useEffect, useState } from "react";
 import { hasDisplay } from "../core/display.ts";
 import { terminalTitle } from "../core/terminal-title.ts";
 import type { StartOptions } from "../shared/types.ts";
-import { ContextMenu, type MenuItem } from "./context-menu.tsx";
-import { attachIpc } from "./ipc.ts";
+import { ContextMenu } from "./context-menu.tsx";
+import { devtoolsOn } from "./devtools.ts";
+import { attachIpc, push } from "./ipc.ts";
 import { lockNavigation, resetZoomOnLoad } from "./navigation.ts";
 import { oncePerValue } from "./once-per-value.ts";
 import { openUrl } from "./open-url.ts";
+import { menuItems, type PageMenu } from "./page-menu.ts";
 import { cellDisplayScale, displayZoom, paneAction } from "./pane-keys.ts";
+import { remote } from "./remote.ts";
 
 const PAGE_URL = pathToFileURL(join(__dirname, "..", "page", "index.html")).href;
 const PRELOAD = join(__dirname, "preload.js");
-const COPY_SHORTCUT = process.platform === "darwin" ? "cmd+c" : "ctrl+shift+c";
-
-interface PageMenu {
-  x: number;
-  y: number;
-  selectionText: string;
-  linkURL: string;
-}
-
-function menuItems(menu: PageMenu): MenuItem[] {
-  const items: MenuItem[] = [];
-  if (menu.selectionText)
-    items.push(
-      { id: "copy", label: "Copy", enabled: true, shortcut: COPY_SHORTCUT },
-      { id: "comment", label: "Comment", enabled: true, shortcut: "c" },
-    );
-  if (menu.linkURL)
-    items.push({ id: "copy-link", label: "Copy link address", enabled: true, shortcut: "" });
-  return items;
-}
 
 export interface PaneOptions {
   /** The terminal device of the pane. pixel uses its own terminal when this is missing. */
@@ -55,9 +38,9 @@ export interface PaneOptions {
   ready?(pane: Pane): void;
   /**
    * The pane stopped. Without this, a stopped pane quits the app, as pixel does for its only root.
-   * `quit` is true when the user ended mdb, and not when the terminal went away.
+   * `byUser` is true when the user ended mdb, and not when the terminal went away.
    */
-  exit?(code: number, quit: boolean): void;
+  exit?(code: number, byUser: boolean): void;
 }
 
 /** One mdb page in one terminal pane: a pixel root, its page, and the IPC state of the page. */
@@ -73,10 +56,12 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
   let closeMenu: (() => void) | null = null;
   let detachIpc: (() => void) | null = null;
   let zoom = 1;
-  let quit = false;
+  let byUser = false;
   // On a server, Electron sees one display that is not real, with a scale of 1. The display of the
   // user is on a different computer, and only the size of the terminal cells tells its scale.
   const seesDisplay = hasDisplay(process.env, process.platform);
+  // Without the prop, pixel turns the DevTools on when NODE_ENV is not "production".
+  const devtools = devtoolsOn(config.env, process.env);
 
   // pixel takes the scale of the display that has the mouse pointer when the pane starts. The pane
   // can be on a different display, and then the page is too large or too small. The user presses
@@ -91,14 +76,12 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
   }
 
   function quitByUser(): void {
-    quit = true;
+    byUser = true;
     pane.stop();
   }
 
   async function copySelection(): Promise<void> {
-    const text = (await view?.webContents.executeJavaScript("getSelection().toString()")) as
-      | string
-      | undefined;
+    const text = view && (await remote(view.webContents).selection());
     if (text) root.setClipboard(text);
   }
 
@@ -123,12 +106,15 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
       if (action === "reset-zoom") resetZoom();
       return action !== null;
     },
-    ...(config.exit && {
-      onExit: (code: number) => {
+    // pixel calls this for each way that the root stops.
+    onExit(code) {
+      try {
         detachIpc?.();
-        config.exit?.(code, quit);
-      },
-    }),
+      } finally {
+        if (config.exit) config.exit(code, byUser);
+        else app.exit(code);
+      }
+    },
   });
 
   const pane: Pane = {
@@ -178,6 +164,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
           src={PAGE_URL}
           preload={PRELOAD}
           autoFocus
+          devtools={devtools}
           onOpenWindow="deny"
           browserWindowOptions={{ transparent: true, backgroundColor: "#00000000" }}
           style={{ width: "100%", height: "100%" }}
@@ -200,7 +187,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
             theme={theme}
             onAction={(id) => {
               if (id === "copy") root.setClipboard(menu.selectionText);
-              if (id === "comment") view?.webContents.send("mdb:comment-request");
+              if (id === "comment" && view) push(view.webContents, "onCommentRequest");
               if (id === "copy-link") root.setClipboard(menu.linkURL);
               setMenu(null);
             }}

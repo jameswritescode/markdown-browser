@@ -296,7 +296,7 @@ A comment waits for the agent when it is open and the last message is yours.
 
 If `<text>` is `-`, mdb reads the text from stdin.
 
-If the text of the passage changed, `mdb comments` shows the comment as `outdated`, with the line or the heading where the passage was. The last line of the output names documents outside the folder that also have comments for the agent.
+If the text of the passage changed, `mdb comments` shows the comment as `outdated`, with the line or the heading where the passage was. The last lines of the output name documents outside the folder that also have comments for the agent, one line for each document.
 
 ### Terminals
 
@@ -516,4 +516,4 @@ Read the log that the message gives. If the message says that Electron is missin
 
 ### mdb stops
 
-The mdb daemon writes a log to `~/.local/state/mdb/daemon.log`. With `MDB_DAEMON=0`, mdb writes a log to `~/.local/state/pixel/logs/mdb.stderr.log`. Read the log to find the cause.
+The mdb daemon writes a log to `~/.local/state/mdb/daemon.log`. When a new daemon starts and the log is larger than 1 MB, mdb moves the log to `daemon.log.1`, and starts a new log. With `MDB_DAEMON=0`, mdb writes a log to `~/.local/state/pixel/logs/mdb.stderr.log`. Read the log to find the cause.

@@ -1,12 +1,15 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, expect, test } from "vitest";
-import { FIX, FIXTURES } from "./helpers.ts";
+import { FIX, FIXTURES } from "../helpers.ts";
 
-const BIN = join(import.meta.dirname, "..", "bin", "mdb");
+const ROOT = join(import.meta.dirname, "..", "..");
+const BIN = join(ROOT, "bin", "mdb");
 
 beforeAll(() => {
-  spawnSync("node", [join(import.meta.dirname, "..", "scripts", "build.mjs")], { stdio: "ignore" });
+  if (!existsSync(join(ROOT, "dist/cli/main.js")))
+    throw new Error("Run pnpm build first, or use pnpm test:smoke.");
 });
 
 test("a missing path exits 1 with a one-line error", () => {

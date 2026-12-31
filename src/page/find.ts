@@ -22,3 +22,14 @@ export function stepMatch(current: number, count: number, by: 1 | -1): number {
   if (count === 0) return -1;
   return (current + by + count) % count;
 }
+
+/** What find shows in a reader. */
+export interface FindState {
+  /** The find field is open. */
+  open: boolean;
+  query: string;
+  /** The index of the current match, or -1. */
+  at: number;
+  /** The number of matches. */
+  count: number;
+}

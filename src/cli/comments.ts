@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
-import { placeAnchor } from "../core/anchor.ts";
-import { changeComments, listComments, realDocPath, waitsForAgent } from "../core/comments.ts";
+import { changeComments, listComments, realDocPath, THREAD_ID } from "../core/comments.ts";
 import { type SourceText, sourceText } from "../core/source-text.ts";
+import { placeAnchor } from "../shared/anchor.ts";
+import { countComments, threadState, waitsForAgent } from "../shared/comments-state.ts";
 import type { CommentDoc, CommentMessage, CommentThread } from "../shared/types.ts";
 import { readStdin } from "./stdin.ts";
 import { USAGE } from "./usage.ts";
@@ -21,7 +22,7 @@ export interface CommentsOutput {
 
 const QUOTE_MAX = 60;
 /** The id of a thread, and how many of its messages the agent has read. */
-const FULL_ID = /^([a-z][a-z0-9]{3})\.(\d{1,9})$/;
+const FULL_ID = new RegExp(`^(${THREAD_ID})\\.(\\d{1,9})$`);
 
 const error = (message: string): CommentsOutput => ({ code: 1, out: "", err: `mdb: ${message}\n` });
 
@@ -97,13 +98,13 @@ function list(path: string | null, all: boolean, { cwd, env }: CommentsIo): Comm
   const count = { agent: 0, user: 0, missing: 0 };
   for (const doc of docs.filter(inScope)) {
     const source = readSource(doc.path);
-    const waiting = doc.threads.filter(waitsForAgent).length;
+    const { forAgent, forUser } = countComments(doc);
     if (!source && !all) {
-      count.missing += waiting;
+      count.missing += forAgent;
       continue;
     }
-    count.agent += waiting;
-    count.user += doc.threads.filter((t) => !t.resolved && !waitsForAgent(t)).length;
+    count.agent += forAgent;
+    count.user += forUser;
     const shown = all ? doc.threads : doc.threads.filter(waitsForAgent);
     if (!shown.length) continue;
     const threads = shown
@@ -125,7 +126,7 @@ function list(path: string | null, all: boolean, { cwd, env }: CommentsIo): Comm
     );
   const others = docs
     .filter((doc) => !inScope(doc) && existsSync(doc.path))
-    .map((doc) => ({ path: doc.path, count: doc.threads.filter(waitsForAgent).length }))
+    .map((doc) => ({ path: doc.path, count: countComments(doc).forAgent }))
     .filter((other) => other.count > 0)
     .map((other) => {
       const waits = other.count === 1 ? "thread that waits" : "threads that wait";
@@ -162,11 +163,8 @@ function describe(
   } else if (heading) where.push(`was in "${heading}"`);
   const shown = [...quote.replace(/\s+/g, " ")];
   const cut = shown.length > QUOTE_MAX ? `${shown.slice(0, QUOTE_MAX).join("")}…` : shown.join("");
-  const state = thread.resolved
-    ? "[resolved]"
-    : waitsForAgent(thread)
-      ? ""
-      : "[waits for the user]";
+  // The list is for the agent: a thread with no mark waits for it.
+  const state = waitsForAgent(thread) ? "" : `[${threadState(thread)}]`;
   const head = [`${thread.id}.${thread.messages.length}`, where.join(", "), `"${cut}"`, state];
   const lines = [`  ${head.filter(Boolean).join("  ")}`, ...thread.messages.map(messageLines)];
   return { line, text: lines.join("\n") };

@@ -1,4 +1,4 @@
-import type { DocEntry, FilterMatch } from "../shared/types.ts";
+import type { DocEntry, FilterMatch } from "./types.ts";
 
 interface FieldMatch {
   score: number;

@@ -1,25 +1,12 @@
+import type { OpenReply, OpenRequest } from "../shared/remote.ts";
 import { isStdinKey } from "../shared/stdin-key.ts";
 import type { PaneSnapshot, StartOptions } from "../shared/types.ts";
 import { el } from "./dom.ts";
 import { stepMatch } from "./find.ts";
 import { createTab, type Tab } from "./tab.ts";
+import { frontAfterClose, goneStdinKeys } from "./tab-close.ts";
 import { pageTitle, tabLabels } from "./tab-labels.ts";
-import { type OpenMode, routeOpen } from "./tab-route.ts";
-
-export interface RemoteOpen {
-  /** A file, a stdin key, or null for the file list of `root`. */
-  path: string | null;
-  root: string;
-  heading: string | null;
-  mode: OpenMode;
-  /** The text of a stdin document. `path` is then its key. */
-  content?: { key: string; text: string; title: string | null; sentAt?: number };
-  /** The wait token of this mdb, when the open is the document it waits for. */
-  token?: string;
-}
-
-export type OpenResult = "tab" | "switched" | "replaced" | "updated";
-type Opened = { heading: boolean | null; result: OpenResult };
+import { routeOpen } from "./tab-route.ts";
 
 const WAIT_FOR_OPEN_MS = 20_000;
 const TAB_HINTS = " · ctrl+t new tab · ctrl+w close";
@@ -112,6 +99,12 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
     sync();
   };
 
+  /** Forgets the stdin documents of tabs that went away, if no tab that stays has them. */
+  const forgetStdin = (closed: string[], kept: string[]) => {
+    const gone = goneStdinKeys(closed, kept);
+    if (gone.length) window.mdb.forgetStdin(gone);
+  };
+
   const add = (root: string) => {
     tabs.push(make(root));
     activate(tabs.length - 1);
@@ -129,35 +122,39 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
     }
     tabs.splice(index, 1);
     changed.delete(tab);
-    // A stdin document lives only in its tab.
-    const kept = new Set(tabs.flatMap((other) => other.historyPaths()));
-    const gone = tab.historyPaths().filter((path) => isStdinKey(path) && !kept.has(path));
-    if (gone.length) window.mdb.forgetStdin([...new Set(gone)]);
+    forgetStdin(
+      tab.historyPaths(),
+      tabs.flatMap((other) => other.historyPaths()),
+    );
     tab.destroy();
-    if (index === active) {
-      // The tab to the right takes its place, or the one to the left when it was last.
+    const { front, moved } = frontAfterClose(active, index, tabs.length);
+    if (moved) {
       active = -1;
-      activate(Math.min(index, tabs.length - 1));
+      activate(front);
     } else {
-      if (index < active) active -= 1;
+      active = front;
       for (const other of tabs) other.refresh();
       sync();
     }
   };
 
-  // Capture, so the keys work in the finder and find fields and never reach them:
-  // in a text field, Chromium on macOS deletes a character on ctrl+h.
+  const tabKey = (event: KeyboardEvent): boolean => {
+    if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+    if (event.key === "t") void newTab();
+    else if (event.key === "w") closeTab(active);
+    else if (event.key === "h") activate(stepMatch(active, tabs.length, -1));
+    else if (event.key === "l") activate(stepMatch(active, tabs.length, 1));
+    else return false;
+    return true;
+  };
+
+  // The only key listener of the page: the tab keys come first, then the front tab. A key that a
+  // part used does not do its default action. In a text field, Chromium on macOS deletes a
+  // character on ctrl+h. Capture, so that the page has the key before an element does.
   window.addEventListener(
     "keydown",
     (event) => {
-      if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-      if (event.key === "t") void newTab();
-      else if (event.key === "w") closeTab(active);
-      else if (event.key === "h") activate(stepMatch(active, tabs.length, -1));
-      else if (event.key === "l") activate(stepMatch(active, tabs.length, 1));
-      else return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
+      if (tabKey(event) || tabs[active]?.onKey(event)) event.preventDefault();
     },
     true,
   );
@@ -174,7 +171,7 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
     else void tab.showFinder();
   };
 
-  const openNow = async (request: RemoteOpen): Promise<Opened> => {
+  const openNow = async (request: OpenRequest): Promise<OpenReply> => {
     const claim = waiting !== null && !!request.token && request.token === start.waitToken;
     try {
       return await place(request, claim);
@@ -183,7 +180,7 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
     }
   };
 
-  const place = async (request: RemoteOpen, claim: boolean): Promise<Opened> => {
+  const place = async (request: OpenRequest, claim: boolean): Promise<OpenReply> => {
     const { path, root, heading, content } = request;
     if (content)
       await window.mdb.putStdin(content.key, {
@@ -244,11 +241,10 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
       await window.mdb.putStdin(key, doc);
     waiting = null;
     const old = tabs.splice(0);
-    const kept = new Set(snapshot.tabs.flatMap((tab) => tab.history.map((entry) => entry.path)));
-    const gone = old
-      .flatMap((tab) => tab.historyPaths())
-      .filter((path) => isStdinKey(path) && !kept.has(path));
-    if (gone.length) window.mdb.forgetStdin([...new Set(gone)]);
+    forgetStdin(
+      old.flatMap((tab) => tab.historyPaths()),
+      snapshot.tabs.flatMap((tab) => tab.history.map((entry) => entry.path)),
+    );
     for (const tab of old) tab.destroy();
     changed.clear();
     active = -1;
@@ -288,7 +284,7 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
       else if (start.waitToken) waitIn(first);
       else await first.showFinder();
     },
-    open(request: RemoteOpen): Promise<Opened> {
+    open(request: OpenRequest): Promise<OpenReply> {
       const next = queue.then(() => openNow(request));
       queue = next.catch(() => {});
       return next;

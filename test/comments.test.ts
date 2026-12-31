@@ -20,12 +20,12 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import {
   changeComments,
   commentsDir,
-  isNew,
   listComments,
   readComments,
   realDocPath,
-  waitsForAgent,
+  THREAD_ID,
 } from "../src/core/comments.ts";
+import { isNew, waitsForAgent } from "../src/shared/comments-state.ts";
 import type { CommentAnchor, CommentDoc, CommentThread } from "../src/shared/types.ts";
 
 let dir: string;
@@ -88,6 +88,10 @@ test("adds a comment and reads it back", async () => {
     ".changed",
     expect.stringMatching(/^[0-9a-f]{32}\.json$/),
   ]);
+});
+
+test("the id of a thread has the form that the command line reads", async () => {
+  for (let i = 0; i < 20; i++) expect(await add()).toMatch(new RegExp(`^${THREAD_ID}$`));
 });
 
 test("a document with no comments reads as empty, and nothing is written", () => {

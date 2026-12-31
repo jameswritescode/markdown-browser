@@ -2,5 +2,151 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "react", "unicorn", "oxc", "import"],
   "categories": { "correctness": "error" },
-  "ignorePatterns": ["dist/**", "test/fixtures/**"]
+  "ignorePatterns": ["dist/**", "test/fixtures/**"],
+  "overrides": [
+    {
+      "files": ["src/shared/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^[^.]|^\\.\\./",
+                "message": "src/shared imports only from src/shared: no packages, no Node, and no other folder."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "process",
+          "Buffer",
+          "__dirname",
+          "__filename",
+          "require",
+          "document",
+          "window"
+        ]
+      }
+    },
+    {
+      "files": ["src/page/**"],
+      "rules": {
+        "import/no-nodejs-modules": "error",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "electron", "message": "The page has no Electron access." },
+              { "name": "@zenbu-labs/pixel", "message": "The page has no Electron access." },
+              {
+                "name": "@zenbu-labs/pixel/electron",
+                "message": "The page has no Electron access."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "^\\.\\./(.*/)?(cli|core|dev|main)/",
+                "message": "src/page imports only from src/page and src/shared."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "process",
+          "Buffer",
+          "__dirname",
+          "__filename",
+          "require"
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "CSS",
+            "property": "highlights",
+            "message": "All the tabs share CSS.highlights. Use the Highlights of the tab (src/page/highlights.ts)."
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/page/highlights.ts"],
+      "rules": { "no-restricted-properties": "off" }
+    },
+    {
+      "files": ["src/core/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "electron", "message": "src/core has no Electron imports." },
+              { "name": "@zenbu-labs/pixel", "message": "src/core has no Electron imports." },
+              {
+                "name": "@zenbu-labs/pixel/electron",
+                "message": "src/core has no Electron imports."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "^\\.\\./(.*/)?(cli|dev|main|page)/",
+                "message": "src/core imports only from src/core and src/shared."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": ["error", "document", "window"]
+      }
+    },
+    {
+      "files": ["src/cli/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./(.*/)?(dev|main|page)/",
+                "message": "src/cli imports only from src/cli, src/core, and src/shared."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/main/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./(.*/)?(cli|dev|page)/",
+                "message": "src/main imports only from src/main, src/core, and src/shared."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/dev/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./(.*/)?(cli|page)/",
+                "message": "src/dev imports only from src/dev, src/main, src/core, and src/shared."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

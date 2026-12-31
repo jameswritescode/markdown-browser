@@ -1,36 +1,14 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { createConnection, createServer, type Server } from "node:net";
 import { dirname } from "node:path";
-
-export interface StdinContent {
-  key: string;
-  text: string;
-  title: string | null;
-  /** When the CLI finished reading stdin. */
-  sentAt?: number;
-}
-
-export interface OpenMessage {
-  cmd: "open";
-  /** A file, a stdin key (with `content`), or null for the file list of `root`. */
-  path: string | null;
-  heading: string | null;
-  // An mdb from before tabs sends neither.
-  root?: string;
-  mode?: "tab" | "replace";
-  content?: StdinContent;
-  /** The wait token of the mdb that this CLI started, for its first document. */
-  token?: string;
-}
-
-export interface OpenRequest {
-  path: string | null;
-  root: string;
-  heading: string | null;
-  mode: "tab" | "replace";
-  content?: StdinContent;
-  token?: string;
-}
+import {
+  type ControlMessage,
+  controlMessage,
+  type ControlReply,
+  controlReply,
+  type OpenMessage,
+} from "../shared/control-messages.ts";
+import type { OpenRequest } from "../shared/remote.ts";
 
 /** Fills in what an older mdb leaves out: the file's folder, and a new tab. */
 export function openRequest(message: OpenMessage): OpenRequest {
@@ -45,9 +23,6 @@ export function openRequest(message: OpenMessage): OpenRequest {
     ...(message.token ? { token: message.token } : {}),
   };
 }
-
-export type ControlMessage = OpenMessage;
-export type ControlReply = { error: string } | ({ ok: true } & Record<string, unknown>);
 
 export function serveControl(
   socket: string,
@@ -73,7 +48,8 @@ export function serveControl(
       void (async () => {
         let reply: ControlReply;
         try {
-          reply = await handle(JSON.parse(line) as ControlMessage);
+          const message = controlMessage(JSON.parse(line));
+          reply = "error" in message ? message : await handle(message);
         } catch (error) {
           reply = { error: error instanceof Error ? error.message : String(error) };
         }
@@ -108,11 +84,12 @@ export function sendControl(
     });
     connection.on("end", () => {
       clearTimeout(timer);
+      let reply: ControlReply | null = null;
       try {
-        done(JSON.parse(buffer) as ControlReply);
-      } catch {
-        fail(new Error("mdb sent a reply that is not JSON"));
-      }
+        reply = controlReply(JSON.parse(buffer));
+      } catch {}
+      if (reply) done(reply);
+      else fail(new Error("mdb sent a reply that mdb cannot read"));
     });
   });
 }

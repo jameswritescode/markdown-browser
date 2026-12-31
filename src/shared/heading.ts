@@ -1,4 +1,4 @@
-import type { OutlineItem } from "../shared/types.ts";
+import type { OutlineItem } from "./types.ts";
 
 export function slugify(text: string): string {
   return text

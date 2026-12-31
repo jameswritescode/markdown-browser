@@ -1,4 +1,4 @@
-import { themeVariables } from "../core/theme.ts";
+import { themeVariables } from "./theme.ts";
 import type { StartOptions } from "../shared/types.ts";
 import { mountTabs } from "./tabs.ts";
 
@@ -20,6 +20,7 @@ async function main(): Promise<void> {
     open: (request) => tabs.open(request),
     snapshot: () => tabs.snapshot(),
     restore: (snapshot) => tabs.restore(snapshot),
+    selection: () => getSelection()?.toString() ?? "",
   };
   window.mdb.ready();
   await tabs.start();

@@ -15,8 +15,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { resumeProgram, startResume } from "../src/cli/resume.ts";
+import type { Launch } from "../src/core/args.ts";
 import { loadResume, type ResumeState, resumeDir, saveResume } from "../src/core/resume.ts";
-import type { Launch, PaneSnapshot } from "../src/shared/types.ts";
+import type { PaneSnapshot } from "../src/shared/types.ts";
 
 const TOKEN = "dummy-token-replace-me";
 const snapshot = { version: 1, active: 0, tabs: [] } as PaneSnapshot;

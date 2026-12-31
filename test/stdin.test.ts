@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { StdinStore, docPathFor, isStdinKey, stdinKey } from "../src/core/stdin.ts";
+import { StdinStore, docPathFor, stdinKey } from "../src/core/stdin.ts";
+import { isStdinKey } from "../src/shared/stdin-key.ts";
 
 test("a titled key is stable, an untitled key is unique", () => {
   expect(stdinKey("A")).toBe("stdin:title:A");

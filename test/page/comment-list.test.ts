@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { makeAnchor } from "../../src/core/anchor.ts";
+import { makeAnchor } from "../../src/shared/anchor.ts";
 import { sourceText } from "../../src/core/source-text.ts";
 import { passageIn } from "../fixtures/anchors.ts";
 import {

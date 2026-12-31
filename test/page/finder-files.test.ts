@@ -47,3 +47,26 @@ test("the finder shows files that are added or removed, also while the reader is
   await expect.poll(titles).toEqual(["Alpha", "Gamma"]);
   await page.shot("fresh");
 });
+
+test("a tab that takes a different folder while it scans shows the file list of that folder", async () => {
+  makeFiles({
+    "build/page-files/scan-first/alpha.md": "# Alpha\n",
+    "build/page-files/scan-second/bravo.md": "# Bravo\n",
+  });
+  page = await openPage({ args: ["build/page-files/scan-first"], width: 1000, height: 400 });
+  await expect.poll(titles).toEqual(["Alpha"]);
+  // The new tab starts its scan, and the open comes before the scan ends.
+  expect(
+    await page.eval(
+      "(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ctrlKey: true })); const root = location.pathname.replace(/dist\\/page\\/index.html$/, 'build/page-files/scan-second'); return window.mdbRemote.open({ path: null, root, heading: null, mode: 'replace' }) })()",
+    ),
+  ).toEqual({ heading: null, result: "replaced" });
+  await expect
+    .poll(() =>
+      page.eval(
+        "[[...document.querySelectorAll('.tab .tab-label')].map((t) => t.textContent), [...document.querySelectorAll('.tab-pane:not(.background) .finder:not([hidden]) .row-title')].map((t) => t.textContent), document.querySelectorAll('.tab-pane:not(.background) p.loading').length]",
+      ),
+    )
+    .toEqual([["Files · scan-first", "Files · scan-second"], ["Bravo"], 0]);
+  await page.shot("folder-during-scan");
+});

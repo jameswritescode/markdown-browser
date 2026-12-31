@@ -3,8 +3,16 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { instancesDir, listInstances } from "../src/core/registry.ts";
-import { listWaiting, longWait, markWaiting, stillWaits } from "../src/core/waiting.ts";
+import { instancesDir, panePaths } from "../src/core/pane-paths.ts";
+import { listInstances } from "../src/core/registry.ts";
+import {
+  listWaiting,
+  longWait,
+  markWaiting,
+  stillWaits,
+  sweepWaiting,
+  waitingPaneId,
+} from "../src/core/waiting.ts";
 
 let state: string;
 let env: NodeJS.ProcessEnv;
@@ -17,11 +25,28 @@ afterEach(() => rmSync(state, { recursive: true, force: true }));
 test("an mdb that waits before it starts is listed as waiting, not as an instance", () => {
   const mark = markWaiting({ tab: "w:1", token: "t0k" }, env);
   expect(listWaiting(env)).toEqual([
-    { pid: process.pid, tab: "w:1", token: "t0k", since: expect.any(Number) },
+    {
+      pid: process.pid,
+      paneId: String(process.pid),
+      tab: "w:1",
+      token: "t0k",
+      since: expect.any(Number),
+    },
   ]);
   expect(listInstances(env)).toEqual([]);
   mark.withdraw();
   expect(listWaiting(env)).toEqual([]);
+});
+
+test("a waiting record names its pane, and the process names the pane of an older record", () => {
+  const mark = markWaiting({ paneId: "55", tab: null, token: null }, env);
+  expect(existsSync(panePaths("55", env).waiting)).toBe(true);
+  expect(listWaiting(env).map(waitingPaneId)).toEqual(["55"]);
+  mark.ready();
+  expect(listWaiting(env).map(waitingPaneId)).toEqual(["55"]);
+  mark.withdraw();
+  expect(existsSync(panePaths("55", env).waiting)).toBe(false);
+  expect(waitingPaneId({ pid: 8 })).toBe("8");
 });
 
 test("a wait is long only after 2 seconds, because a visible pane waits for a moment", () => {
@@ -30,13 +55,27 @@ test("a wait is long only after 2 seconds, because a visible pane waits for a mo
   expect(longWait(info, 12_500)).toBe(true);
 });
 
-test("waiting records of dead processes are removed", () => {
+test("a waiting record that is not one is not listed", () => {
   const dir = instancesDir(env);
-  markWaiting({ tab: null, token: null }, env).withdraw();
+  mkdirSync(dir, { recursive: true });
+  const record = { pid: process.pid, tab: null, token: null, since: 5 };
+  writeFileSync(join(dir, "1.waiting"), JSON.stringify({ ...record, ready: true, later: 1 }));
+  writeFileSync(join(dir, "2.waiting"), JSON.stringify({ ...record, since: "now" }));
+  writeFileSync(join(dir, "3.waiting"), JSON.stringify({ ...record, socket: 4 }));
+  expect(listWaiting(env)).toEqual([{ ...record, ready: true, later: 1 }]);
+});
+
+test("waiting records of dead processes are not listed, and a sweep removes them", () => {
+  const dir = instancesDir(env);
+  const mark = markWaiting({ tab: null, token: null }, env);
   const dead = join(dir, "999999.waiting");
   writeFileSync(dead, JSON.stringify({ pid: 999999, tab: "w:1", token: null, since: 1 }));
-  expect(listWaiting(env)).toEqual([]);
+  expect(listWaiting(env).map((info) => info.pid)).toEqual([process.pid]);
+  expect(existsSync(dead)).toBe(true);
+  sweepWaiting(env);
   expect(existsSync(dead)).toBe(false);
+  expect(listWaiting(env).map((info) => info.pid)).toEqual([process.pid]);
+  mark.withdraw();
 });
 
 test("a waiting mdb can give a socket that takes documents for it until it starts", () => {
@@ -71,6 +110,8 @@ test("the queue socket of a waiting mdb that stopped is removed with its record"
   );
   writeFileSync(socket, "");
   expect(listWaiting(env)).toEqual([]);
+  expect(existsSync(socket)).toBe(true);
+  sweepWaiting(env);
   expect(existsSync(socket)).toBe(false);
 });
 
@@ -84,6 +125,8 @@ test("a queue socket of an mdb that stopped is removed, also when its record is 
   writeFileSync(left, "");
   writeFileSync(live, "");
   expect(listWaiting(env)).toEqual([]);
+  expect(existsSync(left)).toBe(true);
+  sweepWaiting(env);
   expect(existsSync(left)).toBe(false);
   expect(existsSync(live)).toBe(true);
 });

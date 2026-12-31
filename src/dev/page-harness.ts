@@ -11,7 +11,7 @@ async function run(): Promise<void> {
   const config = JSON.parse(process.argv[2] ?? "{}") as PageConfig;
   const twin = config.twin
     ? await openPage(
-        { ...config, args: config.twin },
+        { ...config, args: config.twin, publish: false },
         {
           console: (level, message) =>
             send({ event: "console", level, message: `twin: ${message}` }),

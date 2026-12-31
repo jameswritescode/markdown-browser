@@ -1,5 +1,11 @@
-import { makeAnchor, placeAnchor, type Placement, placeStart } from "../core/anchor.ts";
-import { isNew } from "../core/comments-state.ts";
+import { makeAnchor, type Placement, placeStart } from "../shared/anchor.ts";
+import {
+  type CommentCounts,
+  countComments,
+  isNew,
+  isShown,
+  NO_STDIN_COMMENTS,
+} from "../shared/comments-state.ts";
 import { isStdinKey } from "../shared/stdin-key.ts";
 import type {
   CommentAnchor,
@@ -7,16 +13,18 @@ import type {
   CommentDoc,
   CommentDraft,
   CommentResult,
-  CommentThread,
 } from "../shared/types.ts";
 import { type CommentBox, mountCommentBox } from "./comment-box.ts";
-import { byStart, mountCommentList } from "./comment-list.ts";
+import { type DraftState, draftDrop, draftSave, hasUnseen, sendChange } from "./comment-changes.ts";
+import { mountCommentList } from "./comment-list.ts";
+import { newDrafts, nextHit, nextStop, placeCache, type Stop, stopsOf } from "./comment-places.ts";
 import { type DocText, docText } from "./doc-text.ts";
-import { stepMatch } from "./find.ts";
+import type { Highlights } from "./highlights.ts";
 
 export interface CommentsOptions {
-  /** Only the front tab's reader paints highlights and reads messages. */
+  /** The user reads the messages only in the reader of the front tab. */
   isActive(): boolean;
+  highlights: Highlights;
   notice(text: string): void;
   /** The counts or the hints changed. */
   onState(): void;
@@ -34,33 +42,16 @@ const CHANGED_CLASS = "comment-changed";
 const OVER_HINTS = "m next · M previous · esc close";
 /** Room for the arrow between the passage and the box. */
 const BOX_GAP = 12;
-const LOST: Placement = { kind: "lost" };
 
 /** What the open box is for. */
-interface Open {
+interface Open extends DraftState {
   box: CommentBox;
-  /** Null for a new comment. */
-  threadId: string | null;
-  anchor: CommentAnchor;
-  draftId: string;
-  /** The newest text that went to the store. Null when it is empty, or when the save failed. */
-  saved: string | null;
-  /** The store can have a draft for this box. */
-  stored: boolean;
   /** The scroll before and after the box came into view, to go back when it closes. */
   scroll: { from: number; to: number } | null;
   /** The box shows in its row of the sidebar, because the document does not have the passage. */
   inList: boolean;
   /** Where the box goes when the passage is gone: near the top of the view, as it was then. */
   lostTop: number;
-}
-
-export interface CommentCounts {
-  open: number;
-  /** Threads that the agent changed, and the user did not open since. */
-  fresh: number;
-  drafts: number;
-  resolved: number;
 }
 
 /**
@@ -76,7 +67,6 @@ export function mountComments(
   let path: string | null = null;
   let doc: CommentDoc | null = null;
   let text: DocText | null = null;
-  let places = new Map<string, Placement>();
   let ranges = new Map<string, Range[]>();
   let open: Open | null = null;
   let focusBack: ReturnType<CommentBox["focusState"]> = null;
@@ -85,21 +75,11 @@ export function mountComments(
   let destroyed = false;
 
   const threads = () => doc?.threads ?? [];
-  /** The drafts of new comments. A draft of a reply shows in its thread. */
-  const newDrafts = () => (doc?.drafts ?? []).filter((draft) => draft.anchor !== null);
   const threadOf = (id: string | null) => threads().find((thread) => thread.id === id) ?? null;
   const theText = () => (text ??= docText(article));
-  const isVisible = (thread: CommentThread) => !thread.resolved || isNew(thread);
-
-  /** The place of an anchor. It changes only when the document renders. */
-  const placeOf = (id: string, anchor: CommentAnchor): Placement => {
-    let place = places.get(id);
-    if (!place) {
-      place = path === null ? LOST : placeAnchor(theText().text, anchor);
-      places.set(id, place);
-    }
-    return place;
-  };
+  /** The places change only when the document renders. */
+  const places = placeCache(() => (path === null ? null : theText().text));
+  const placeOf = places.of;
   const rangesOf = (id: string, anchor: CommentAnchor) => {
     let found = ranges.get(id);
     if (!found) {
@@ -121,16 +101,17 @@ export function mountComments(
       if (place.kind === "changed") blockAt(place.at)?.classList.add(CHANGED_CLASS);
     };
     for (const thread of threads()) {
-      if (!isVisible(thread) && open?.threadId !== thread.id) continue;
+      if (!isShown(thread) && open?.threadId !== thread.id) continue;
       markChanged(thread.id, thread.anchor);
       if (open?.threadId !== thread.id)
         shown[thread.resolved ? "faint" : "open"].push(...rangesOf(thread.id, thread.anchor));
     }
-    for (const draft of newDrafts()) {
-      markChanged(draft.id, draft.anchor!);
-      if (open?.draftId !== draft.id) shown.draft.push(...rangesOf(draft.id, draft.anchor!));
+    for (const draft of newDrafts(doc)) {
+      markChanged(draft.id, draft.anchor);
+      if (open?.draftId !== draft.id) shown.draft.push(...rangesOf(draft.id, draft.anchor));
     }
-    if (!opts.isActive()) return;
+    // The matches of a find show on top of the comments.
+    const highlight = (name: string, ranges: Range[]) => opts.highlights.paint(name, ranges, -1);
     highlight(OPEN_HIGHLIGHT, shown.open);
     highlight(FAINT_HIGHLIGHT, shown.faint);
     highlight(DRAFT_HIGHLIGHT, shown.draft);
@@ -223,27 +204,16 @@ export function mountComments(
   const saveDraft = async (state: Open) => {
     // A draft that comes after its own comment would stay in the store.
     if (state.box.busy()) return;
-    const typed = state.box.text();
-    const wanted = typed.trim() ? typed : null;
-    if (wanted === state.saved) return;
-    state.saved = wanted;
+    const save = draftSave(state, state.box.text());
+    if (!save) return;
+    state.saved = save.text;
     state.stored = true;
-    const result = await change(
-      wanted === null
-        ? { kind: "drop-draft", id: state.draftId }
-        : { kind: "draft", draft: draftOf(state, wanted) },
-    );
+    const result = await change(save.change);
     // Only the newest save tells if the text is safe.
-    if (open !== state || state.saved !== wanted) return;
+    if (open !== state || state.saved !== save.text) return;
     if (!result.ok) state.saved = null;
     state.box.showProblem(result.ok ? null : result.problem);
   };
-  const draftOf = (state: Open, typed: string): CommentDraft => ({
-    id: state.draftId,
-    threadId: state.threadId,
-    anchor: state.threadId === null ? state.anchor : null,
-    text: typed,
-  });
 
   const flush = () => {
     if (open) void saveDraft(open);
@@ -253,8 +223,9 @@ export function mountComments(
   const close = (keepDraft: boolean) => {
     const state = open;
     if (!state) return;
+    const drop = draftDrop(state);
     if (keepDraft) flush();
-    else if (state.stored) void change({ kind: "drop-draft", id: state.draftId });
+    else if (drop) void change(drop);
     open = null;
     const { scroll } = state;
     state.box.element.remove();
@@ -304,11 +275,13 @@ export function mountComments(
     paint();
   };
 
+  /** Opens a thread, or the draft of a new comment. */
+  const openComment = (id: string) => (threadOf(id) ? openThread(id) : openDraft(id));
+
   const list = mountCommentList(listHost, (id) => {
     // The user can be far from the comment that is open.
     if (open && openKey(open) === id) showBox();
-    else if (threadOf(id)) openThread(id);
-    else openDraft(id);
+    else openComment(id);
   });
   /** The user wants the sidebar. It does not show for a document that cannot have comments. */
   let listWanted = false;
@@ -318,7 +291,7 @@ export function mountComments(
     list.show(listWanted && path !== null && !isStdinKey(path));
     if (!list.shown() || !doc) return;
     const anchors = new Map(
-      [...doc.threads, ...newDrafts()].map(({ id, anchor }) => [id, anchor!] as const),
+      [...doc.threads, ...newDrafts(doc)].map(({ id, anchor }) => [id, anchor] as const),
     );
     const box = open?.inList ? open.box : null;
     const focus = box?.focusState() ?? null;
@@ -329,7 +302,7 @@ export function mountComments(
   };
 
   const showList = () => {
-    if (path !== null && isStdinKey(path)) return opts.notice("no comments on piped documents");
+    if (path !== null && isStdinKey(path)) return opts.notice(NO_STDIN_COMMENTS);
     listWanted = true;
     paintList();
     opts.onState();
@@ -350,26 +323,19 @@ export function mountComments(
   };
 
   const stepThread = (by: 1 | -1) => {
-    const stops = threads()
-      .filter((thread) => isVisible(thread) || thread.id === open?.threadId)
-      .map((thread) => ({ id: thread.id, place: placeOf(thread.id, thread.anchor) }))
-      .sort((a, b) => byStart(a.place, b.place));
-    if (!stops.length) return opts.notice("no open comments");
-    let at = stops.findIndex(({ id }) => id === open?.threadId);
-    if (at === -1) {
-      // From the top of the view.
-      const top = scroller.getBoundingClientRect().top;
-      const next = stops.findIndex((stop) => {
-        const place = theText().at(placeStart(stop.place));
-        if (!place) return true;
-        const range = document.createRange();
-        range.setStart(place.node, place.offset);
-        range.setEnd(place.node, place.offset + 1);
-        return range.getBoundingClientRect().top >= top;
-      });
-      at = by === 1 ? (next === -1 ? stops.length : next) - 1 : next === -1 ? 0 : next;
-    }
-    openThread(stops[stepMatch(at, stops.length, by)]!.id);
+    const openId = open?.threadId ?? null;
+    const top = scroller.getBoundingClientRect().top;
+    const inView = (stop: Stop) => {
+      const place = theText().at(placeStart(stop.place));
+      if (!place) return true;
+      const range = document.createRange();
+      range.setStart(place.node, place.offset);
+      range.setEnd(place.node, place.offset + 1);
+      return range.getBoundingClientRect().top >= top;
+    };
+    const id = nextStop(stopsOf(threads(), openId, placeOf), openId, by, inView);
+    if (id === null) opts.notice("no open comments");
+    else openThread(id);
   };
 
   const openThread = (id: string, focus = false) => {
@@ -385,11 +351,11 @@ export function mountComments(
   };
 
   const openDraft = (id: string) => {
-    const draft = newDrafts().find((found) => found.id === id);
+    const draft = newDrafts(doc).find((found) => found.id === id);
     if (!draft) return;
     if (open?.draftId === id) return open.box.focus();
-    showPlace(placeOf(id, draft.anchor!));
-    openBox(null, draft.anchor!, draft, true);
+    showPlace(placeOf(id, draft.anchor));
+    openBox(null, draft.anchor, draft, true);
   };
 
   /** The user sees the thread in the box, if this tab is in front. */
@@ -441,15 +407,8 @@ export function mountComments(
   };
 
   const send = async (state: Open) => {
-    const typed = state.box.text().trim();
-    if (!typed) return;
-    const { threadId, draftId, anchor } = state;
-    await finish(
-      state,
-      threadId === null
-        ? { kind: "add", anchor, text: typed, draftId }
-        : { kind: "message", id: threadId, author: "user", text: typed, read: null, draftId },
-    );
+    const what = sendChange(state, state.box.text());
+    if (what) await finish(state, what);
   };
 
   const toggle = async (state: Open) => {
@@ -474,16 +433,8 @@ export function mountComments(
   /** Takes the comments from the store, and shows what is different. */
   const take = (next: CommentDoc) => {
     if (JSON.stringify(next) === JSON.stringify(doc)) return;
-    const wasNew = new Map(threads().map((thread) => [thread.id, thread]));
-    const first = doc === null;
+    const unseen = doc !== null && hasUnseen(doc.threads, next.threads);
     doc = next;
-    const unseen = next.threads.some((thread) => {
-      const before = wasNew.get(thread.id);
-      return (
-        isNew(thread) &&
-        (!before || !isNew(before) || before.messages.length !== thread.messages.length)
-      );
-    });
     if (open && open.threadId !== null) {
       const thread = threadOf(open.threadId);
       if (thread) open.box.setThread(thread);
@@ -497,7 +448,7 @@ export function mountComments(
     markSeen();
     paint();
     opts.onState();
-    if (unseen && !first && !opts.isActive()) opts.onUnseen();
+    if (unseen && !opts.isActive()) opts.onUnseen();
   };
 
   const load = async () => {
@@ -526,7 +477,7 @@ export function mountComments(
 
   const startComment = () => {
     if (path === null) return;
-    if (isStdinKey(path)) return opts.notice("no comments on piped documents");
+    if (isStdinKey(path)) return opts.notice(NO_STDIN_COMMENTS);
     const selection = getSelection();
     const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null;
     const part = range && theText().offsetsOf(range);
@@ -562,19 +513,8 @@ export function mountComments(
         ? block !== null && blockAt(place.at) === block
         : under(rangesOf(id, anchor));
     };
-    const hits = [
-      ...threads()
-        .filter(isVisible)
-        .filter((thread) => isHit(thread.id, thread.anchor))
-        .map((thread) => ({ id: thread.id, open: () => openThread(thread.id) })),
-      ...newDrafts()
-        .filter((draft) => isHit(draft.id, draft.anchor!))
-        .map((draft) => ({ id: draft.id, open: () => openDraft(draft.id) })),
-    ];
-    // With more than one comment here, each click goes to the next one.
-    const current = open;
-    const at = hits.findIndex(({ id }) => current !== null && id === openKey(current));
-    if (hits.length) hits[(at + 1) % hits.length]!.open();
+    const hit = nextHit(doc, isHit, open ? openKey(open) : null);
+    if (hit !== null) openComment(hit);
     // The box covers the text, so a click next to it puts it away. The text in it stays as a draft.
     else if (open && !open.inList) close(true);
   };
@@ -613,7 +553,7 @@ export function mountComments(
         opts.onState();
       }
       text = null;
-      places = new Map();
+      places.clear();
       ranges = new Map();
       paintList();
       if (open && !open.inList) {
@@ -626,6 +566,8 @@ export function mountComments(
     },
     startComment,
     open: openThread,
+    /** A key in the field of the open box. See `fieldKey` of the box. */
+    fieldKey: (event: KeyboardEvent): boolean | null => open?.box.fieldKey(event) ?? null,
     /** True when the comments used the key. */
     onKey(event: KeyboardEvent): boolean {
       const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
@@ -651,12 +593,7 @@ export function mountComments(
     toggleList: () => (list.shown() ? hideList() : showList()),
     /** The keys of the open box or of a sidebar over the document, or null. */
     hints: (): string | null => open?.box.hints() ?? (list.isOver() ? OVER_HINTS : null),
-    counts: (): CommentCounts => ({
-      open: threads().filter((thread) => !thread.resolved).length,
-      fresh: threads().filter(isNew).length,
-      drafts: doc?.drafts.length ?? 0,
-      resolved: threads().filter((thread) => thread.resolved).length,
-    }),
+    counts: (): CommentCounts => countComments(doc),
     /** The tab shows: the box has the focus again, if it had it before. */
     activate() {
       open?.box.restoreFocus(focusAway);
@@ -676,11 +613,4 @@ export function mountComments(
       window.removeEventListener("pagehide", flush);
     },
   };
-}
-
-function highlight(name: string, ranges: Range[]): void {
-  const made = new Highlight(...ranges);
-  // The matches of a find show on top of the comments.
-  made.priority = -1;
-  CSS.highlights.set(name, made);
 }

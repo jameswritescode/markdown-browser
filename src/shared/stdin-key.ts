@@ -1,4 +1,3 @@
-// No Node imports here: the page uses these too.
 export const STDIN_PREFIX = "stdin:";
 const TITLE_PREFIX = `${STDIN_PREFIX}title:`;
 

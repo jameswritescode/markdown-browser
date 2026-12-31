@@ -1,10 +1,21 @@
-import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const dist = join(root, "dist");
+const live = join(root, "dist");
+// A running mdb reads dist/. Build beside it, and put the new build in its place at the end.
+const dist = join(root, "build", `dist-${process.pid}`);
+const old = join(root, "build", `dist-old-${process.pid}`);
 
 rmSync(dist, { recursive: true, force: true });
 
@@ -77,3 +88,12 @@ writeFileSync(
   join(dist, "THIRD_PARTY_LICENSES.txt"),
   `mdb includes code from these packages.\n\n${notices.join("\n")}`,
 );
+
+rmSync(old, { recursive: true, force: true });
+try {
+  renameSync(live, old);
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+}
+renameSync(dist, live);
+rmSync(old, { recursive: true, force: true });

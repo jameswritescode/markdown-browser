@@ -1,45 +1,11 @@
 import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
+import { type DaemonMessage, daemonMessage } from "../shared/daemon-messages.ts";
 import type { PaneSnapshot, StartOptions } from "../shared/types.ts";
 import { takeLockFile } from "./lockfile.ts";
-import { alive, instancesDir } from "./registry.ts";
-
-/** The version of the messages between the pane CLI and the daemon. */
-export const DAEMON_PROTOCOL = 1;
-
-/** The pane CLI asks the daemon to show mdb in its terminal. */
-export interface OpenPane {
-  type: "open-pane";
-  protocol: number;
-  /** The terminal device of the pane. pixel reads keys from it and draws to it. */
-  tty: string;
-  cwd: string;
-  /** The environment of the pane CLI. pixel finds the terminal and the render options in it. */
-  env: Record<string, string>;
-  start: StartOptions;
-  fps: number | null;
-  /** The build stamp of the CLI. A daemon of an older build gives its panes to a new daemon. */
-  build: number;
-}
-
-export type DaemonMessage =
-  | OpenPane
-  /**
-   * The pane stopped. The pane CLI exits with the code. `quit` is true when the user ended mdb,
-   * for example with ctrl+q, and not when the terminal went away.
-   */
-  | { type: "closed"; code: number; quit?: boolean }
-  /** The daemon shows the pane. */
-  | { type: "opened" }
-  /**
-   * The daemon quits, because a newer build takes over. Connect again: a CLI whose pane was not
-   * open yet starts the new daemon, and the others wait for it.
-   */
-  | { type: "move" }
-  /** The tabs of the pane changed. The pane CLI keeps the last snapshot, for a crash. */
-  | { type: "snapshot"; snapshot: PaneSnapshot }
-  | { type: "error"; message: string };
+import { stateDir } from "./pane-paths.ts";
+import { alive } from "./registry.ts";
 
 /**
  * The start options for a pane that comes back in a new daemon, and if the pane CLI must send its
@@ -79,7 +45,7 @@ export function takesOver(own: number, theirs: number): boolean {
 }
 
 export function daemonSocket(env: NodeJS.ProcessEnv = process.env): string {
-  return join(dirname(instancesDir(env)), "daemon.sock");
+  return join(stateDir(env), "daemon.sock");
 }
 
 /** Counts daemon crashes, so that a pane CLI stops when the daemon crashes again and again. */
@@ -128,21 +94,29 @@ export function send(socket: Socket, message: DaemonMessage): void {
   if (!socket.destroyed) socket.write(`${JSON.stringify(message)}\n`);
 }
 
-/** Calls `handle` for each message on the socket. Returns a function that stops. */
-export function onMessages(socket: Socket, handle: (message: DaemonMessage) => void): () => void {
+/**
+ * Calls `handle` for each message on the socket. A line that is not a message of this mdb is not
+ * handled: its value goes to `unread`, or `undefined` when the line is not JSON. Returns a
+ * function that stops.
+ */
+export function onMessages(
+  socket: Socket,
+  handle: (message: DaemonMessage) => void,
+  unread: (value: unknown) => void = () => {},
+): () => void {
   let buffer = "";
   const read = (chunk: Buffer | string) => {
     buffer += chunk.toString();
     for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
       const line = buffer.slice(0, end);
       buffer = buffer.slice(end + 1);
-      let message: DaemonMessage;
+      let value: unknown;
       try {
-        message = JSON.parse(line) as DaemonMessage;
-      } catch {
-        continue;
-      }
-      handle(message);
+        value = JSON.parse(line);
+      } catch {}
+      const message = daemonMessage(value);
+      if (message) handle(message);
+      else unread(value);
     }
   };
   socket.on("data", read);

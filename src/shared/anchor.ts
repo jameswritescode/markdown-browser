@@ -1,4 +1,4 @@
-import type { CommentAnchor } from "../shared/types.ts";
+import type { CommentAnchor } from "./types.ts";
 
 /** How much text an anchor keeps on each side of its quote. */
 const CONTEXT = 60;

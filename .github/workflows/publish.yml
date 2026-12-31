@@ -6,11 +6,10 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  publish:
-    runs-on: macos-latest
+  tag:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -22,17 +21,27 @@ jobs:
       - name: Make sure the tag agrees with package.json
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
 
+  # The same checks as for a pull request, on macOS and on Linux. 1.0.0 did not start on Linux.
+  ci:
+    needs: tag
+    uses: ./.github/workflows/ci.yml
+
+  # npm trusts this workflow file to publish, so this job must stay here.
+  publish:
+    needs: [tag, ci]
+    runs-on: macos-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
       - uses: jdx/mise-action@v5
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm test:all
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm format:check
-
       # Trusted publishing needs npm 11.5.1 or later. prepack builds dist/. npm adds provenance when the repository is public.
       - name: Publish to npm
         run: |
-          npm install -g npm@latest
+          npm install -g npm@11
           npm publish

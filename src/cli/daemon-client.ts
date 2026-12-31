@@ -1,21 +1,21 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, renameSync, statSync } from "node:fs";
 import type { Socket } from "node:net";
 import { dirname, join } from "node:path";
 import {
   claimStart,
   connectDaemon,
-  DAEMON_PROTOCOL,
   daemonSocket,
-  type OpenPane,
   onMessages,
   Restarts,
   restartStart,
   send,
 } from "../core/daemon.ts";
 import { claimProfile, profileBase } from "../core/profile.ts";
+import { DAEMON_PROTOCOL, type OpenPane } from "../shared/daemon-messages.ts";
 import type { PaneSnapshot } from "../shared/types.ts";
 import { electronLaunch, linuxSandboxProblem } from "./electron.ts";
+import type { PaneBackend } from "./pane-session.ts";
 import { PACKAGE_ROOT, pixelDir } from "./paths.ts";
 import { fail } from "./report.ts";
 
@@ -24,9 +24,24 @@ const DAEMON_START_MS = 60_000;
 // How long a CLI waits for the daemon of a different CLI, before it starts a daemon again.
 const TAKEOVER_MS = 10_000;
 
+const LOG_MAX_BYTES = 1024 * 1024;
+
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** A pane that mdb shows, in the daemon or in its own process. */
+/**
+ * Opens the daemon log in `dir`, to add to it. A log of more than `max` bytes becomes
+ * `daemon.log.1` first, in place of the one from before. Thus the logs do not grow without limit.
+ */
+export function openDaemonLog(dir: string, max = LOG_MAX_BYTES): number {
+  mkdirSync(dir, { recursive: true });
+  const log = join(dir, "daemon.log");
+  try {
+    if (statSync(log).size > max) renameSync(log, `${log}.1`);
+  } catch {}
+  return openSync(log, "a");
+}
+
+/** A pane that the daemon shows. */
 export interface RunningPane {
   /** True when the pane stopped. */
   stopped(): boolean;
@@ -35,8 +50,8 @@ export interface RunningPane {
   stop(): void;
   /** True when the user ended mdb. False when the terminal or the daemon went away. */
   byUser(): boolean;
-  /** When the daemon showed the pane, or null before. Null for a pane in its own process. */
-  openedAt: (() => number | null) | null;
+  /** When the daemon showed the pane, or null before. */
+  openedAt(): number | null;
 }
 
 /**
@@ -176,6 +191,38 @@ export async function openInDaemon(
   };
 }
 
+/** The pane of an `mdb` command, without the start options: the session makes those. */
+export type PaneSettings = Omit<OpenPane, "type" | "protocol" | "start">;
+
+/**
+ * The backend that shows the pane in the daemon. `settings` gives the pane when the session opens
+ * it, or null when the command has no terminal to show mdb in.
+ */
+export function daemonBackend(
+  settings: () => PaneSettings | null,
+  options: Omit<DaemonClientOptions, "onSnapshot"> = {},
+): PaneBackend {
+  return {
+    snapshots: true,
+    async open(start, events) {
+      const pane = settings();
+      if (!pane) return fail("mdb: no terminal to show mdb in");
+      const running = await openInDaemon(
+        { ...pane, start },
+        { sent: events.stdinSent, resend: events.resendStdin },
+        { ...options, onSnapshot: events.snapshot },
+      );
+      if (typeof running === "number") return running;
+      return {
+        stopped: running.stopped,
+        stop: running.stop,
+        openedAt: running.openedAt,
+        exited: running.exited.then((code) => ({ code, byUser: running.byUser() })),
+      };
+    },
+  };
+}
+
 /** Connects to the daemon when it answers, within `ms`. */
 async function waitForDaemon(path: string, ms: number): Promise<Socket | null> {
   const deadline = Date.now() + ms;
@@ -235,9 +282,6 @@ async function connectOrStart(
  */
 function startDaemon(path: string): ReturnType<StartDaemon> {
   const profile = claimProfile(profileBase());
-  const logDir = dirname(path);
-  mkdirSync(logDir, { recursive: true });
-  const log = openSync(join(logDir, "daemon.log"), "a");
   // The daemon serves many panes: the settings of this pane go in its open-pane message.
   const env = { ...process.env };
   for (const name of [
@@ -262,6 +306,7 @@ function startDaemon(path: string): ReturnType<StartDaemon> {
     process.stderr.write(`mdb: ${sandbox}\n`);
     return { running: () => false };
   }
+  const log = openDaemonLog(dirname(path));
   const child = spawn(
     electron,
     [
@@ -273,6 +318,8 @@ function startDaemon(path: string): ReturnType<StartDaemon> {
     ],
     { detached: true, stdio: ["ignore", log, log], env, cwd: PACKAGE_ROOT },
   );
+  // The daemon has its own copy. This CLI runs as long as its pane, and must not keep an old log.
+  closeSync(log);
   let failed = false;
   child.on("error", (error) => {
     failed = true;
