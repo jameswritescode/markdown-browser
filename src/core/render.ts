@@ -122,6 +122,9 @@ function createMarkdown(): MarkdownIt {
 
 const markdown = createMarkdown();
 
+/** On an empty element before a block of text: the source lines of the block, as `start:end`. */
+export const LINES_ATTRIBUTE = "data-mdb-lines";
+
 function sanitize(html: string, docPath: string): string {
   const docDir = dirname(docPath);
   return sanitizeHtml(html, {
@@ -148,6 +151,7 @@ function sanitize(html: string, docPath: string): string {
       td: ["style"],
       ol: ["start"],
       li: ["value"],
+      wbr: [LINES_ATTRIBUTE],
     },
     allowedStyles: {
       th: { "text-align": [/^(left|right|center)$/] },
@@ -167,6 +171,51 @@ function sanitize(html: string, docPath: string): string {
       },
     },
   });
+}
+
+/**
+ * Puts an empty element with the source lines before each token that has text. An attribute on
+ * the block itself does not work: a code block drops it, and raw HTML has no place for it.
+ */
+function markLines(tokens: Token[]): Token[] {
+  const marked: Token[] = [];
+  const around: ([number, number] | null)[] = [null];
+  // markdown-it gives no lines to the text of an inline footnote. It has the lines of its number.
+  const noteLines = new Map<unknown, [number, number] | null>();
+  for (const token of tokens) {
+    if (token.nesting < 0) around.pop();
+    const note = token.type === "footnote_open" ? noteLines.get(token.meta?.id) : null;
+    const lines = token.map ?? note ?? around.at(-1) ?? null;
+    if (token.nesting > 0) around.push(lines);
+    for (const child of token.children ?? [])
+      if (child.type === "footnote_ref" && !noteLines.has(child.meta?.id))
+        noteLines.set(child.meta?.id, lines);
+    if (token.nesting === 0 && lines) {
+      const mark = new (token.constructor as typeof Token)("html_block", "", 0);
+      mark.content = `<wbr ${LINES_ATTRIBUTE}="${lines[0]}:${lines[1]}">`;
+      marked.push(mark);
+    }
+    marked.push(token);
+  }
+  return marked;
+}
+
+/**
+ * The HTML of the document without its frontmatter, with `LINES_ATTRIBUTE` marks. The lines in
+ * the marks count from 0, and line 0 is `firstLine` in the file.
+ */
+export function renderWithLines(
+  source: string,
+  docPath: string,
+): { html: string; firstLine: number } {
+  const { body } = splitFrontmatter(source);
+  const env = {};
+  const tokens = markLines(markdown.parse(body, env));
+  const head = source.slice(0, source.length - body.length);
+  return {
+    html: sanitize(markdown.renderer.render(tokens, markdown.options, env), docPath),
+    firstLine: 1 + (head.match(/\r\n?|\n/g)?.length ?? 0),
+  };
 }
 
 function outlineOf(tokens: Token[]): OutlineItem[] {

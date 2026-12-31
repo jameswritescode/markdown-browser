@@ -1,12 +1,21 @@
 import { ipcMain, shell, type IpcMainEvent, type WebContents } from "@zenbu-labs/pixel/electron";
+import { changeComments, commentsDir, readComments } from "../core/comments.ts";
 import { classifyLink, isOpenableUrl } from "../core/links.ts";
 import { loadDoc, renderStdinDoc } from "../core/render.ts";
 import { scanDocs } from "../core/scan.ts";
 import { searchDocs } from "../core/search.ts";
 import { type StdinDoc, StdinStore, docPathFor, isStdinKey } from "../core/stdin.ts";
 import { toggleTask } from "../core/task.ts";
-import type { OpenResult, ScanResult, StartOptions } from "../shared/types.ts";
-import { DocWatchers, FolderWatchers } from "./watcher.ts";
+import type {
+  CommentChange,
+  CommentResult,
+  OpenResult,
+  ScanResult,
+  StartOptions,
+} from "../shared/types.ts";
+import { CommentsWatcher, DocWatchers, FolderWatchers } from "./watcher.ts";
+
+const NO_STDIN_COMMENTS = "no comments on piped documents";
 
 /** What a page asks of the pane that shows it. */
 export interface PaneHooks {
@@ -24,6 +33,7 @@ class PageSession {
   readonly stdin = new StdinStore();
   readonly watchers: DocWatchers;
   readonly folders: FolderWatchers;
+  private readonly comments: CommentsWatcher;
 
   constructor(
     readonly options: StartOptions,
@@ -32,10 +42,11 @@ class PageSession {
   ) {
     this.watchers = new DocWatchers((path) => this.send("mdb:changed", path));
     this.folders = new FolderWatchers((root) => this.send("mdb:folder-changed", root));
+    this.comments = new CommentsWatcher(commentsDir(), () => this.send("mdb:comments-changed"));
   }
 
-  send(channel: string, value: string): void {
-    if (!this.contents.isDestroyed()) this.contents.send(channel, value);
+  send(channel: string, ...values: string[]): void {
+    if (!this.contents.isDestroyed()) this.contents.send(channel, ...values);
   }
 
   scan(dir: string, fresh = false): Promise<ScanResult> {
@@ -51,6 +62,7 @@ class PageSession {
   close(): void {
     this.watchers.close();
     this.folders.close();
+    this.comments.close();
   }
 }
 
@@ -125,6 +137,18 @@ function registerHandlers(): void {
       sessionOf(event);
       return toggleTask(path, stamp, offset, checked);
     },
+  );
+  ipcMain.handle("mdb:comments", (event, path: string) => {
+    sessionOf(event);
+    return isStdinKey(path) ? { problem: NO_STDIN_COMMENTS } : readComments(path);
+  });
+  // No check for a pane: a page that goes away can still save the draft of a comment.
+  ipcMain.handle(
+    "mdb:change-comments",
+    (_event, path: string, change: CommentChange): CommentResult | Promise<CommentResult> =>
+      isStdinKey(path)
+        ? { ok: false, reason: "failed", problem: NO_STDIN_COMMENTS }
+        : changeComments(path, change),
   );
   // The send handlers ignore a page with no pane: they cannot answer with an error.
   const on = (channel: string, handle: (session: PageSession, ...args: never[]) => void) =>

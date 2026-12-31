@@ -8,6 +8,7 @@ import {
   panesToUse,
   reuseLine,
   splitCommand,
+  wantsComments,
   wantsHelp,
   wantsSkill,
   wantsVersion,
@@ -149,6 +150,13 @@ test("skill install is a command, but a folder named skill still opens", () => {
   expect(wantsSkill(["skill", "install"])).toBe(true);
   expect(wantsSkill(["skill"])).toBe(false);
   expect(wantsSkill(["docs", "install"])).toBe(false);
+});
+
+test("comments is a command, but a path to a folder named comments still opens", () => {
+  expect(wantsComments(["comments"])).toBe(true);
+  expect(wantsComments(["comments", "docs"])).toBe(true);
+  expect(wantsComments(["./comments"])).toBe(false);
+  expect(wantsComments([])).toBe(false);
 });
 
 test("version is a command and a flag, but not a flag value or a path", () => {

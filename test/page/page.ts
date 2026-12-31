@@ -50,6 +50,11 @@ export function makeFiles(files: Record<string, string | null>): void {
 export interface PageOptions extends Omit<PageConfig, "cwd"> {
   /** The folder for `args`. The default is the repository root. */
   cwd?: string;
+  /**
+   * The state folder (`XDG_STATE_HOME`), so that two pages and the command line can use the same
+   * comments. The default is a new folder for each page.
+   */
+  state?: string;
 }
 
 export interface Page {
@@ -80,12 +85,15 @@ export async function openPage(options: PageOptions): Promise<Page> {
   const testFile = expect.getState().testPath ?? "page";
   const out = join(root, "build", "page", basename(testFile).replace(/\.test\.ts$/, ""));
   mkdirSync(out, { recursive: true });
-  const config: PageConfig = { ...options, cwd: resolve(root, options.cwd ?? ".") };
+  const { state, ...pageOptions } = options;
+  const config: PageConfig = { ...pageOptions, cwd: resolve(root, options.cwd ?? ".") };
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   // Each Electron gets its own user data. Electrons that share one disk cache can crash.
   mkdirSync(join(root, "build", "page-data"), { recursive: true });
   const userData = mkdtempSync(join(root, "build", "page-data", "electron-"));
+  // A test must never see the comments of the developer.
+  env.XDG_STATE_HOME = state ?? join(userData, "state");
   const child: ChildProcess = spawn(
     ELECTRON,
     [

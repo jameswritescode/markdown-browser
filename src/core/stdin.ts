@@ -12,7 +12,10 @@ export function stdinKey(title: string | null): string {
   return title === null ? `${STDIN_PREFIX}${randomUUID()}` : titledStdinKey(title);
 }
 
-/** Holds stdin documents in memory only. Nothing is written to disk. */
+/**
+ * Holds stdin documents in memory. The store writes nothing to disk, but the state file for
+ * program resume has a copy of the text (`src/core/resume.ts`).
+ */
 export class StdinStore {
   private docs = new Map<string, StdinDoc>();
 

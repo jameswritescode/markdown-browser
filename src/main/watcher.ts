@@ -1,4 +1,5 @@
-import { type FSWatcher, statSync, watch } from "node:fs";
+import { appendFileSync, type FSWatcher, mkdirSync, statSync, watch } from "node:fs";
+import { changeMark } from "../core/comments.ts";
 import { isMarkdownPath } from "../core/scan.ts";
 import { stampOf } from "../core/stamp.ts";
 
@@ -98,6 +99,27 @@ export class DocWatchers {
   close(): void {
     for (const watcher of this.watchers.values()) watcher.close();
     this.watchers.clear();
+  }
+}
+
+/** Tells when a pane or the command line changed a comment. `dir` is the folder of the comments. */
+export class CommentsWatcher {
+  private readonly watcher: DocWatcher;
+
+  constructor(dir: string, notify: () => void) {
+    this.watcher = new DocWatcher(notify);
+    const mark = changeMark(dir);
+    try {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      appendFileSync(mark, "", { mode: 0o600 });
+    } catch {
+      // The watcher looks for the file again and again.
+    }
+    this.watcher.set(mark);
+  }
+
+  close(): void {
+    this.watcher.close();
   }
 }
 

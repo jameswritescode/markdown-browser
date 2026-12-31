@@ -87,6 +87,11 @@ export function wantsSkill(argv: string[]): boolean {
   return argv[0] === "skill" && argv[1] === "install";
 }
 
+/** A folder with the name `comments` opens with `mdb ./comments`. */
+export function wantsComments(argv: string[]): boolean {
+  return argv[0] === "comments";
+}
+
 /**
  * The panes that can take a document: the running ones, and the new ones that wait to start and
  * take documents for later. Newest first, so a document goes to the newest pane of a tab.

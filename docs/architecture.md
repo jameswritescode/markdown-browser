@@ -72,6 +72,10 @@ The page is a plain DOM app. It does not use a framework. esbuild bundles `src/p
 | `find.ts`, `history.ts` | Find matches in text, and back and forward history.                                                           |
 | `copy-code.ts`          | The copy button on code blocks.                                                                               |
 | `legend.ts`             | Reads the legend of a diagram from its comments and its classes.                                              |
+| `comments.ts`           | The comments of a reader: the highlights, the open box, the drafts, and the steps from one to the next.       |
+| `comment-box.ts`        | The box for a new comment or a thread. `comment-list.ts` is the sidebar with all the comments.                |
+| `sidebar.ts`            | A sidebar with sections of items and a mark on one item. The outline and the comments use it.                 |
+| `doc-text.ts`           | The text of the document in the DOM, and the way from an offset in it to a range and back.                    |
 | `style.css`             | All the styles. The colors come from CSS variables that `src/core/theme.ts` makes from the terminal colors.   |
 
 ### Tabs
@@ -127,15 +131,30 @@ mdb does not edit documents. There is one exception: a click on a task box chang
 - **Refusal**: the reader changes the box back, and shows the problem at the end of the line of the task for 4 seconds.
 - **After the toggle**: the write changes the stamp, so the live reload renders the document again in all the tabs that show it.
 
+## Comments
+
+The user comments on a passage in the page, and an agent answers with `mdb comments`. The page and the CLI do not speak to each other: both use the store. Thus the commands work when no mdb runs.
+
+- **Store** (`src/core/comments.ts`): the folder `~/.local/state/mdb/comments` (or `$XDG_STATE_HOME/mdb/comments`) has one JSON file for each document. The name of the file is a hash of the real path of the document, so a symlink and its target have the same comments. `changeComments` makes one change (`CommentChange` in `src/shared/types.ts`): it takes the lock, reads the file again, applies the change, and replaces the file in one step. No writer saves a copy that it read before. Thus two writers do not lose the changes of each other. There is one lock for the whole store, because the id of a thread is unique in the store. mdb does not write over a file that is damaged, or that a newer mdb wrote.
+- **Ids**: an agent gives an id such as `k7f2.1`. The number is how many messages of the thread the agent has read. If the user added a message after that, the change fails with `stale`, and the command shows the new messages.
+- **Anchors** (`src/core/anchor.ts`): a comment has no line numbers. Its anchor holds the passage, 60 characters of the text before and after it, and the heading. `placeAnchor` finds the passage in the text of the document, and ignores all white space. A match counts only if the text next to it agrees, or if the passage is long and there is only one match. If two places are equally good, there is no match. The anchor also holds how many times the document had the passage. If there are fewer now, the passage can be the one that went away: then the text on both sides must agree. The result is `found`, `changed` (the text around the passage is there, but the passage is not), or `lost`.
+- **Two readers of the text**: the page takes the text from the DOM (`src/page/doc-text.ts`). The CLI has no DOM. `sourceText` (`src/core/source-text.ts`) renders the document with marks that hold the source lines (`renderWithLines`), and reads the text and the lines from the HTML. The two must give the same places. `test/fixtures/anchors.ts` has the cases for both.
+- **Changes**: after each change, the store writes the time in the file `.changed`. Each page has a `CommentsWatcher` (`src/main/watcher.ts`) on that file. It does not watch the folder: on macOS, a watch of a folder uses a system service that can be slow or stop, and a watch of a file does not. The page then reads the comments of its document again.
+- **Render**: a render replaces the HTML of the document. `beforeRender` takes the open box out, with its text and its cursor, and `afterRender` puts it back. The page finds the places once for each render, and not when the user scrolls or types. Find, copy, and the anchors ignore the box.
+- **Arrow**: the box is below the block of its passage, and its arrow points at the last line of the passage (`pointAt`). A `ResizeObserver` moves the arrow when the document gets a different size.
+- **Status line**: the open box, or the list, gives its keys to the status line of the reader (`hints`). They replace the keys of the document.
+- **Drafts**: the page saves the text of the box at each input, and the main process does the saves in order. There is no delay, because the main process can stop the page without a warning.
+- **Seen**: a change by the agent makes a thread new. The page makes it seen when the user opens it, with the number of messages that it showed. A message that came after that stays new.
+
 ## Stdin documents
 
 A stdin document has no file. A key takes the place of its path everywhere in the page: in the history, in routing, and in the labels. With `--title`, the key is `stdin:title:<title>`, so a later pipe with that title finds the same tab. Without `--title`, the key is `stdin:<uuid>`. The page gets the key helpers from `src/shared/stdin-key.ts`, which has no Node imports.
 
-- **Storage**: the main process keeps the text in a `StdinStore` (`src/core/stdin.ts`), in memory only. The page puts the text there with `window.mdb.putStdin(key, doc)` before it routes the open. `mdb:render` and `mdb:classify` look up a key in the store. `renderStdinDoc` renders the text as if it were `stdin.md` in the caller's folder, so relative links and images work.
+- **Storage**: the main process keeps the text in a `StdinStore` (`src/core/stdin.ts`), in memory. The store writes nothing to disk. But for [Program resume](#program-resume), the pane CLI writes the text in the state file of the pane. The page puts the text there with `window.mdb.putStdin(key, doc)` before it routes the open. `mdb:render` and `mdb:classify` look up a key in the store. `renderStdinDoc` renders the text as if it were `stdin.md` in the caller's folder, so relative links and images work.
 - **Updates**: when the key is already in the store, `putStdin` sends `mdb:changed` for the key. The live reload path then renders it again, with the scroll position kept, and sets the dot on a background tab.
 - **No watchers**: the page and the main process both remove stdin keys from the watch list.
 - **Forget**: when a tab closes, the page calls `window.mdb.forgetStdin(keys)` for the stdin keys in its history that no other tab uses.
-- **A new mdb**: if no mdb runs, the CLI starts one with a random wait token in its start options (`waitToken`, or `--wait-token` in a new pane). That mdb writes the token in its registry record, and starts with an empty first tab. The CLI waits for the record, and then sends the text over the control socket. Thus the text never goes to disk, and has no length limit from the command line. The open that the CLI sends has the token too. Only that open can use the empty tab; other opens go to new tabs. After the open, or after 20 seconds with no open, the empty tab shows the file list, or closes if other tabs opened.
+- **A new mdb**: if no mdb runs, the CLI starts one with a random wait token in its start options (`waitToken`, or `--wait-token` in a new pane). That mdb writes the token in its registry record, and starts with an empty first tab. The CLI waits for the record, and then sends the text over the control socket. Thus the text does not go through a file or the command line, and has no length limit. The open that the CLI sends has the token too. Only that open can use the empty tab; other opens go to new tabs. After the open, or after 20 seconds with no open, the empty tab shows the file list, or closes if other tabs opened.
 - **Order**: the CLI sends the time at which it finished reading stdin (`sentAt`). The store does not replace a text with an older one, so a slow pipe cannot overwrite a newer pipe with the same title.
 - **Keys**: pixel reads keys from stdin, and it finds its pane from the name of the stdin terminal. When stdin was a pipe, the CLI opens the terminal device from `callerTty()` for pixel, and sets `PIXEL_TTY`.
 
@@ -212,6 +231,7 @@ The build also copies `index.html` and `style.css` to `dist/page/`. It also writ
 - `lockNavigation` (`src/main/navigation.ts`) stops all navigation away from the page. Links go through `classifyLink` (`src/core/links.ts`). `openUrl` (`src/main/open-url.ts`) opens a web link. In a Rex pane, it runs `rex open` with the environment of the pane, so the link opens on the computer of the user, which can be a different computer. The command runs with no parent process (`ORPHAN_SCRIPT` in `src/core/open-url.ts`). If not, `rex open` finds that its parent, the mdb daemon, listens on a DevTools port, and asks the Rex app to forward that port. In other terminals, or if that command fails, it uses `shell.openExternal`, which opens your default browser. On Linux with no display, `shell.openExternal` opens nothing and gives no error. Thus `openUrl` does not call it there. If nothing opened the link, the result has `opened: false` and the problem that `rex open` wrote. Then the page copies the link address and shows a note with the problem next to the link. A different local file opens in Finder.
 - The page does not have Node access. The bridge gives it only the calls in `MdbBridge`.
 - mdb writes to a document only in `toggleTask`: one byte, and only where the file has `[ ]`, `[x]`, or `[X]`. Raw HTML in a document can have a checkbox with a `data-task` number. A click on it can only toggle the task that has that number.
+- The files of the [comments](#comments) hold parts of documents. Only the user can read them. The page shows messages as text, and never as HTML.
 - The state files for [Program resume](#program-resume) have the text of stdin documents. Only the user can read them. An id from `--resume` names a file, so `validResumeId` refuses an id that has a path in it.
 
 ## User data

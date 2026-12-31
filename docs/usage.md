@@ -124,6 +124,43 @@ If mdb cannot write to the file, it shows `Cannot write to the file.`
 
 You cannot tick a box in a document from stdin, because that document has no file. You also cannot tick a box in a file that is not UTF-8 text. Only the mouse ticks a box. There is no key for it.
 
+### Comments
+
+You can comment on a document while you read it, and then ask your agent to address the comments. The answers show in mdb, under the text that you commented on. mdb does not change the document.
+
+1. Select text with the mouse.
+2. Press `c`, or right-click and click **Comment**. A box opens under the text, with an arrow to it.
+3. Type the comment. Press `shift+enter` for a new line.
+4. Press `enter` to save the comment. It stays open, and the keys of the document work again. Press `esc` to close it. The text keeps a highlight.
+5. When you have made your comments, tell your agent, for example "address my comments". Refer to [Comments for the agent](#comments-for-the-agent).
+
+To discard a comment that you did not save, press `esc` in the box. While a comment is open, the status line shows its keys.
+
+Click a highlight to open its comment. Then you can do these things:
+
+- Press `enter` to write a reply. Press `enter` again to send it.
+- Press `ctrl+r`, or click **Resolve**, to resolve the comment. Its highlight goes away. Do the same to open a resolved comment again. The agent sees the comment again after you write a reply.
+- Click **Delete** two times to delete the comment.
+- Press `esc`, or click **✕**, to close it.
+
+Move the mouse over the comment to see its id, **Resolve**, **Delete**, and **✕**. Click the id to copy it. Use the id to tell an agent about one comment, for example "answer `k7f2`".
+
+Press `m` to go to the next comment, and `M` to go to the previous one. Comments that have no place in the document come last.
+
+The status line shows the number of comments, for example `2 open · 1 new`. A comment is new when the agent answered or resolved it, and you did not open it since. If the agent answers in a tab that you do not see, the tab gets a dot.
+
+Press `C`, or click the number of comments, to show or hide the comments sidebar. It is on the right side, and shows all the comments of the document, with the resolved ones. Click a comment to go to it. The sidebar marks the comment that is open. It stays when you open a different document.
+
+If the pane is too narrow, the sidebar covers the right part of the document. Then it closes when you go to a comment, or when you press `esc`.
+
+**If the text changes:** the comment stays with its text when the text moves. If the text itself changes, the comment shows `passage changed` and the old text, and the new text has a mark at its side. If mdb cannot find the place, the comment shows only in the sidebar, and you can answer it there. When the old text comes back, the comment goes back to it.
+
+**Text that you did not send:** mdb keeps it as a draft when you go to a different document, close the tab, or quit. The text of a draft has a dashed line under it. Click it to continue. The drafts are also in the list. Your agent does not see drafts.
+
+You cannot comment on a document from stdin, on a diagram, or on the frontmatter.
+
+mdb keeps the comments in `~/.local/state/mdb/comments`, or in `$XDG_STATE_HOME/mdb/comments`. Only your user can read this folder. If you move or rename a document, its comments do not go with it.
+
 ### Changes to the file
 
 mdb shows the changes to the document when the file changes. mdb keeps the scroll position. This also occurs in tabs that you do not see. For more information, read [Tabs](#tabs).
@@ -217,7 +254,7 @@ gh pr view 1 --json body -q .body | mdb -
 - Relative links and images start from the current folder.
 - `esc` shows the file list of the current folder.
 
-mdb does not write the text to a file. When you close the tab, the text is gone.
+mdb does not make a document file from the text. When you close the tab, the text is gone. For a terminal that can start mdb again, mdb keeps a copy while the pane is open: refer to [When the terminal starts again](#when-the-terminal-starts-again).
 
 #### Give the document a title
 
@@ -240,6 +277,26 @@ mdb docs/plan.md --heading "Open questions"
 ```
 
 mdb compares the text to the heading text. Upper case and lower case are the same. You can also use a heading id, for example `open-questions`. If no heading matches, mdb shows the top of the document. The status line shows "no heading matches" for 5 seconds. When mdb uses an mdb pane that is already open, or opens a new pane for stdin, the command also shows a warning.
+
+### Comments for the agent
+
+You can comment on a document in mdb. Then tell your agent to address the comments. The agent uses these commands. They work in each terminal, also when mdb is not open:
+
+| Command                                      | Result                                                                                                   |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `mdb comments`                               | Shows the comments that wait for the agent, for the documents in the current folder and its subfolders.  |
+| `mdb comments <file or folder>`              | Shows the same, for that file or folder.                                                                 |
+| `mdb comments --all`                         | Also shows the comments that wait for you, the resolved comments, and the comments of missing documents. |
+| `mdb comments reply <id> <text>`             | Adds an answer. The comment stays open.                                                                  |
+| `mdb comments resolve <id> [--reply <text>]` | Adds the answer, if there is one, and resolves the comment.                                              |
+
+A comment waits for the agent when it is open and the last message is yours.
+
+`<id>` is the full id that `mdb comments` shows, for example `k7f2.1`. The number is how many messages the agent has read. If you added a message after that, the command changes nothing and shows the new message. Thus the agent cannot answer or resolve a comment without your last words.
+
+If `<text>` is `-`, mdb reads the text from stdin.
+
+If the text of the passage changed, `mdb comments` shows the comment as `outdated`, with the line or the heading where the passage was. The last line of the output names documents outside the folder that also have comments for the agent.
 
 ### Terminals
 
@@ -353,20 +410,21 @@ Then run `rex config reload`. To see if Rex trusts the command of a pane, run `r
 
 ## Command reference
 
-| Command         | Result                                                               |
-| --------------- | -------------------------------------------------------------------- |
-| `mdb`           | Shows the markdown files in the current folder.                      |
-| `mdb <folder>`  | Shows the markdown files in `<folder>`.                              |
-| `mdb <file.md>` | Opens `<file.md>`.                                                   |
-| `mdb -`         | Shows the markdown on stdin.                                         |
-| `… \| mdb`      | Shows the markdown on stdin, if it comes in 5 seconds.               |
-| `mdb --solid`   | Uses the terminal background color. The default page is transparent. |
-| `mdb --help`    | Shows the usage text.                                                |
-| `mdb version`   | Shows the version of mdb. `mdb --version` and `mdb -v` do the same.  |
+| Command         | Result                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------- |
+| `mdb`           | Shows the markdown files in the current folder.                                                         |
+| `mdb <folder>`  | Shows the markdown files in `<folder>`.                                                                 |
+| `mdb <file.md>` | Opens `<file.md>`.                                                                                      |
+| `mdb -`         | Shows the markdown on stdin.                                                                            |
+| `… \| mdb`      | Shows the markdown on stdin, if it comes in 5 seconds.                                                  |
+| `mdb comments`  | Shows the comments that wait for the agent. Refer to [Comments for the agent](#comments-for-the-agent). |
+| `mdb --solid`   | Uses the terminal background color. The default page is transparent.                                    |
+| `mdb --help`    | Shows the usage text.                                                                                   |
+| `mdb version`   | Shows the version of mdb. `mdb --version` and `mdb -v` do the same.                                     |
 
 You can also set `MDB_BACKGROUND=solid` to use the terminal background color.
 
-To open a folder with the name `version`, give it as a path: `mdb ./version`.
+To open a folder with the name `version` or `comments`, give it as a path: `mdb ./version`.
 
 ### Options
 
@@ -424,9 +482,13 @@ If the page is too large or too small, for example on a second monitor, move the
 | `g`, `G`               | Go to the top or the bottom.                                                     |
 | `ctrl+[`, `ctrl+]`     | Go back or forward after you follow a link.                                      |
 | `ctrl+b`               | Show or hide the outline.                                                        |
+| `c`                    | Comment on the selected text. Refer to [Comments](#comments).                    |
+| `m`, `M`               | Go to the next or the previous comment.                                          |
+| `C`                    | Show or hide the comments sidebar.                                               |
+| `ctrl+r`               | Resolve the comment that is open, or open it again.                              |
 | `cmd+c`                | Copy the selected text. In Ghostty, read [Ghostty and cmd+c](#ghostty-and-cmdc). |
 | Click a task box       | Tick or clear the task in the file. Refer to [Task lists](#task-lists).          |
-| Right-click            | Open the copy menu.                                                              |
+| Right-click            | Open the menu, to copy or to comment.                                            |
 | `ctrl+c`, `ctrl+q`     | Quit.                                                                            |
 
 ## Troubleshooting

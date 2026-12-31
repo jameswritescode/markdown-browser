@@ -1,12 +1,14 @@
 import { type DiagramModel, mount, parse } from "pele";
 import { findHeading } from "../core/heading.ts";
 import type { HistorySnapshot, OutlineItem, RenderedDoc, ToggleResult } from "../shared/types.ts";
+import { type CommentCounts, mountComments } from "./comments.ts";
 import { addCopyButtons } from "./copy-code.ts";
 import { el } from "./dom.ts";
 import { findMatches, stepMatch } from "./find.ts";
 import { isStdinKey } from "../shared/stdin-key.ts";
 import { History } from "./history.ts";
 import { legendOf } from "./legend.ts";
+import { mountSidebar } from "./sidebar.ts";
 
 interface ReaderEntry {
   path: string;
@@ -35,6 +37,10 @@ export interface ReaderOptions {
 }
 
 const OUTLINE_MAX_LEVEL = 3;
+/** The outline and the space next to it. */
+const OUTLINE_WIDTH = 260;
+/** With less room than this, the comments go over the document. */
+const BESIDE_MIN = 820;
 const FIND_HIGHLIGHT = "mdb-find";
 const FIND_CURRENT_HIGHLIGHT = "mdb-find-current";
 
@@ -42,13 +48,16 @@ const noop = () => {};
 
 export function mountReader(host: HTMLElement, opts: ReaderOptions) {
   const root = el("div", "reader");
-  const outline = el("nav", "outline");
-  outline.setAttribute("aria-label", "On this page");
   const article = el("article", "markdown-body");
   const scroller = el("div", "reader-scroll");
   const content = el("div", "reader-content");
   scroller.append(article);
-  content.append(outline, scroller);
+  const outline = mountSidebar(content, {
+    side: "left",
+    className: "outline",
+    label: "On this page",
+  });
+  content.append(scroller);
   const status = el("div", "status");
   const where = el("span", "where");
   const findBox = el("label", "find");
@@ -60,7 +69,11 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
   findBox.append(el("span", "sigil", "/"), findInput, findCount);
   findBox.hidden = true;
   const hints = el("span", "hints");
-  status.append(where, findBox, hints);
+  const commentCount = el("button", "comment-count");
+  commentCount.type = "button";
+  commentCount.tabIndex = -1;
+  commentCount.hidden = true;
+  status.append(where, commentCount, findBox, hints);
   root.append(content, status);
   host.append(root);
 
@@ -83,8 +96,12 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
   let findAt = -1;
 
   const layout = () => {
-    content.classList.toggle("with-outline", outlineShown && (current?.outline.length ?? 0) > 0);
+    outline.show(outlineShown && (current?.outline.length ?? 0) > 0);
+    const room = content.clientWidth - (outline.shown() ? OUTLINE_WIDTH : 0);
+    content.classList.toggle("tight", room < BESIDE_MIN);
   };
+  const resized = new ResizeObserver(layout);
+  resized.observe(content);
 
   const scrollFraction = () => {
     const range = scroller.scrollHeight - scroller.clientHeight;
@@ -116,18 +133,24 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     if (notice) where.textContent += ` · ${notice}`;
     const finding = !findBox.hidden;
     where.hidden = finding;
+    const counts = commentCounts(comments.counts());
+    commentCount.hidden = finding || !current || !counts;
+    commentCount.textContent = counts;
     if (findQuery) {
       findCount.textContent = findRanges.length
         ? `${findAt + 1} of ${findRanges.length}`
         : "no matches";
     } else findCount.textContent = "";
-    if (finding) hints.textContent = "enter done · esc cancel";
-    else if (findRanges.length) {
+    const commentHints = current ? comments.hints() : null;
+    if (!finding && findRanges.length)
       where.textContent = `/${findQuery} · ${findAt + 1} of ${findRanges.length}`;
-      hints.textContent = "n next · N previous · esc clear";
-    } else if (current) hints.textContent = "/ find · esc files · ctrl+b outline · ctrl+[ back";
+    if (finding) hints.textContent = "enter done · esc cancel";
+    else if (commentHints) hints.textContent = commentHints;
+    else if (findRanges.length) hints.textContent = "n next · N previous · esc clear";
+    else if (current)
+      hints.textContent = `/ find · ${path && isStdinKey(path) ? "" : "c comment · "}esc files · ctrl+b outline · ctrl+[ back`;
     else hints.textContent = "esc files";
-    if (!finding && !findRanges.length) hints.textContent += opts.hints();
+    if (!finding && !findRanges.length && !commentHints) hints.textContent += opts.hints();
   };
 
   const showNotice = (text: string) => {
@@ -140,22 +163,30 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     paintStatus();
   };
 
+  const comments = mountComments(article, scroller, content, {
+    isActive: () => !root.hidden && opts.isActive(),
+    notice: showNotice,
+    onState: () => paintStatus(),
+    onUnseen: () => {
+      const path = history.current?.path;
+      if (path && !root.hidden) opts.onReload(path);
+    },
+  });
+  commentCount.addEventListener("click", comments.toggleList);
+
   const paintOutline = (items: OutlineItem[]) => {
-    const title = el("p", "outline-title", "On this page");
-    const list = el("ul");
-    for (const item of items.filter((i) => i.level <= OUTLINE_MAX_LEVEL)) {
-      const li = el("li", `outline-item level-${item.level}`);
-      const link = el("a", undefined, item.text);
-      link.href = `#${item.id}`;
-      link.dataset.id = item.id;
-      link.addEventListener("click", (event) => {
-        event.preventDefault();
-        scrollToId(item.id);
+    const links = items
+      .filter((item) => item.level <= OUTLINE_MAX_LEVEL)
+      .map(({ id, level, text }) => {
+        const element = el("a", `level-${level}`, text);
+        element.href = `#${id}`;
+        element.addEventListener("click", (event) => {
+          event.preventDefault();
+          scrollToId(id);
+        });
+        return { id, element };
       });
-      li.append(link);
-      list.append(li);
-    }
-    outline.replaceChildren(title, list);
+    outline.setSections([{ title: "On this page", items: links }]);
   };
 
   const markActive = () => {
@@ -166,10 +197,7 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
       else break;
     }
     active ??= headings[0] ?? null;
-    for (const link of outline.querySelectorAll<HTMLAnchorElement>("a[data-id]")) {
-      link.classList.toggle("active", link.dataset.id === active?.id);
-    }
-    outline.querySelector(".active")?.scrollIntoView({ block: "nearest" });
+    outline.mark(active?.id ?? null);
   };
 
   const scrollToTop = (viewportTop: number) => {
@@ -261,7 +289,7 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     const nodes: Text[] = [];
     const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, {
       acceptNode: (node) =>
-        node.parentElement?.closest("svg, style, script")
+        node.parentElement?.closest("svg, style, script, .comment-box")
           ? NodeFilter.FILTER_REJECT
           : NodeFilter.FILTER_ACCEPT,
     });
@@ -315,13 +343,15 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
   const showMissing = (path: string) => {
     current = null;
     clearFind();
-    outline.replaceChildren();
+    outline.setSections([]);
     const notice = el("div", "missing");
     notice.append(
       el("p", "missing-title", "This file no longer exists"),
       el("p", "missing-path", path),
     );
     notice.append(el("p", "missing-hint", "Press esc to go back to the list."));
+    // An editor can remove the file for a moment while it saves. The open box comes back after.
+    comments.beforeRender();
     article.replaceChildren(notice);
     layout();
     paintStatus();
@@ -363,10 +393,12 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
       if (id) anchor = id;
       else showNotice(`no heading matches "${heading}"`);
     }
+    comments.beforeRender();
     article.innerHTML = doc.html;
     enableTasks(doc);
     renderDiagrams();
     addCopyButtons(article);
+    comments.afterRender(path);
     paintOutline(doc.outline);
     layout();
     watchHeadings();
@@ -534,6 +566,7 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     if (event.target === findInput) return;
     const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
     const page = scroller.clientHeight * 0.9;
+    if (current && comments.onKey(event)) return event.preventDefault();
     if (event.key === "Escape" && findRanges.length) clearFind();
     else if (event.key === "Escape") opts.onExit();
     else if (plain && event.key === "/" && current) openFind();
@@ -650,16 +683,31 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     },
     activate() {
       paintFind();
+      comments.activate();
     },
     deactivate() {
+      comments.deactivate();
       closeFind(true);
     },
     refresh: () => paintStatus(),
     destroy() {
       unsubscribe();
+      comments.destroy();
       observer?.disconnect();
+      resized.disconnect();
       window.removeEventListener("keydown", onKey);
       root.remove();
     },
   };
+}
+
+/** The comments for the status line, such as "2 open · 1 new", or "". */
+function commentCounts({ open, fresh, drafts, resolved }: CommentCounts): string {
+  const parts = [
+    open && `${open} open`,
+    fresh && `${fresh} new`,
+    drafts && `${drafts} ${drafts === 1 ? "draft" : "drafts"}`,
+  ].filter(Boolean);
+  if (!parts.length && resolved) parts.push(`${resolved} resolved`);
+  return parts.join(" · ");
 }

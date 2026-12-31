@@ -78,11 +78,13 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 | `page.opened()`              | Gives the web links that the page opened, in order. The test does not open a browser.                       |
 | `page.log`                   | The console messages of the page, and `quit` when the page asked mdb to quit.                               |
 
-`openPage` takes `args` (the `mdb` arguments), and also `cwd`, `width`, `height`, `theme`, `background`, `twin`, `snapshot`, and `cannotOpenLinks`. `args` are relative to `cwd`. The default `cwd` is the repository root.
+`openPage` takes `args` (the `mdb` arguments), and also `cwd`, `width`, `height`, `theme`, `background`, `twin`, `snapshot`, `state`, and `cannotOpenLinks`. `args` are relative to `cwd`. The default `cwd` is the repository root.
 
 `cannotOpenLinks: true` makes the page work as on a computer that cannot open a web link. A string value is the problem that the opener reports.
 
 `snapshot` puts a snapshot in the start options, as the daemon does after a crash. Its paths must be absolute.
+
+`state` is the state folder of the page (`XDG_STATE_HOME`). By default, each page gets its own empty folder, so that a test never sees your comments. Give the same folder to two pages, or to a page and `commentsCommand`, to test comments. `makeStore` in `test/page/comments-tools.ts` makes a folder, and gives the actions of an agent. It also has the helpers that select text and read the highlights.
 
 `twin` gives the `mdb` arguments of a second page in the same Electron process. Use `page.twinEval(code)` to run JavaScript in it. When the twin asks mdb to quit, `page.log` gets `twin-quit`. Use a twin to test two pages in one process, or to restore a snapshot into a new page.
 
@@ -101,32 +103,35 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 - **Do not expect values that change from run to run**, for example relative times ("2d ago"), absolute paths, or images from the web. Return only the stable part.
 - **Find the front tab.** The page can have many tabs. The front tab is `.tab-pane:not(.background)`. The visible reader is `.reader:not([hidden])`, and the visible finder is `.finder:not([hidden])`.
 - **Send a document from "outside".** `window.mdbRemote.open({ path, root, heading, mode })` does the same thing as an `mdb` command that uses an open mdb. It returns `{ heading, result }`. Build absolute paths from `location.pathname`. For an example, read `test/page/remote.test.ts`.
-- **Send a change at a set time.** The main process can send a change event before or after the reply to a call. To test an order, call `window.mdbTest.changed(path)` at that time, for example from a `MutationObserver`. For an example, read `test/page/stdin.test.ts`.
+- **Send a change at a set time.** The main process can send a change event before or after the reply to a call. To test an order, call `window.mdbTest.changed(path)` (or `window.mdbTest.commentRequest()`, for **Comment** in the right-click menu) at that time, for example from a `MutationObserver`. For an example, read `test/page/stdin.test.ts`.
 - **Make page helpers once.** An `eval` can make an object on `window`, and later calls can use it. `test/page/tabs.test.ts` makes `window.T`.
 - **Look at the screenshots** in `build/page/`. An `expect` value does not show if the page looks wrong.
 
 ### The test files
 
-| File                   | What it tests                                                                     |
-| ---------------------- | --------------------------------------------------------------------------------- |
-| `reader.test.ts`       | The outline, a diagram, links, the history keys, a narrow window, and navigation. |
-| `find.test.ts`         | The reader scroll keys, and find in the document.                                 |
-| `finder.test.ts`       | The file list, the filter, text search, the mouse, and keys without the focus.    |
-| `finder-files.test.ts` | An empty folder, and files that are added or removed.                             |
-| `search-open.test.ts`  | Enter on a search result opens the file at the match.                             |
-| `frontmatter.test.ts`  | Frontmatter titles in the finder, and the frontmatter block in the reader.        |
-| `live.test.ts`         | The reader shows file changes and a removed file.                                 |
-| `tasks.test.ts`        | Task boxes: a click changes the file, refusals, and stdin documents.              |
-| `reopen.test.ts`       | A document opened from the finder never shows the old document.                   |
-| `remote.test.ts`       | A remote open with a heading, and a heading that does not match.                  |
-| `tabs.test.ts`         | Tabs: open, switch, the state of each tab, file changes, close, and quit.         |
-| `stdin.test.ts`        | Documents from stdin in tabs.                                                     |
-| `sessions.test.ts`     | Two pages in one process: start options, stdin documents, and quit.               |
-| `snapshot.test.ts`     | A snapshot of the tabs, a restore into a new page, and a start with a snapshot.   |
-| `copy-code.test.ts`    | The copy button of a code block.                                                  |
-| `legend.test.ts`       | The legend below a diagram, and a legend name that is not correct.                |
-| `wide.test.ts`         | The layout in a wide window.                                                      |
-| `showcase.test.ts`     | `docs/showcase.md`: diagrams, images, alerts, and code, with screenshots.         |
+| File                      | What it tests                                                                     |
+| ------------------------- | --------------------------------------------------------------------------------- |
+| `reader.test.ts`          | The outline, a diagram, links, the history keys, a narrow window, and navigation. |
+| `find.test.ts`            | The reader scroll keys, and find in the document.                                 |
+| `finder.test.ts`          | The file list, the filter, text search, the mouse, and keys without the focus.    |
+| `finder-files.test.ts`    | An empty folder, and files that are added or removed.                             |
+| `search-open.test.ts`     | Enter on a search result opens the file at the match.                             |
+| `frontmatter.test.ts`     | Frontmatter titles in the finder, and the frontmatter block in the reader.        |
+| `live.test.ts`            | The reader shows file changes and a removed file.                                 |
+| `tasks.test.ts`           | Task boxes: a click changes the file, refusals, and stdin documents.              |
+| `reopen.test.ts`          | A document opened from the finder never shows the old document.                   |
+| `remote.test.ts`          | A remote open with a heading, and a heading that does not match.                  |
+| `tabs.test.ts`            | Tabs: open, switch, the state of each tab, file changes, close, and quit.         |
+| `stdin.test.ts`           | Documents from stdin in tabs.                                                     |
+| `sessions.test.ts`        | Two pages in one process: start options, stdin documents, and quit.               |
+| `snapshot.test.ts`        | A snapshot of the tabs, a restore into a new page, and a start with a snapshot.   |
+| `copy-code.test.ts`       | The copy button of a code block.                                                  |
+| `legend.test.ts`          | The legend below a diagram, and a legend name that is not correct.                |
+| `comments.test.ts`        | Comments: write, answer, resolve, drafts, reloads, and the places of passages.    |
+| `comment-list.test.ts`    | The comments sidebar, the counts, `m` and `M`, changed passages, and the speed.   |
+| `comments-bridge.test.ts` | The calls for comments, and a change from the command line.                       |
+| `wide.test.ts`            | The layout in a wide window.                                                      |
+| `showcase.test.ts`        | `docs/showcase.md`: diagrams, images, alerts, and code, with screenshots.         |
 
 ## Smoke tests
 
@@ -212,6 +217,8 @@ herdr pane close <pane_id>
 ```
 
 Do not close panes that you did not open.
+
+To check comments, open a document, select text, and press `c`. Also use **Comment** in the right-click menu: the page tests do not have that menu. Then run `node bin/mdb comments` and `node bin/mdb comments reply <id> <text>` in a different pane, and see that the answer shows. Use a separate state folder (`XDG_STATE_HOME`) for the pane and the commands, so that your own comments stay as they are.
 
 ### Check that the terminal can start mdb again
 

@@ -1,6 +1,6 @@
 ---
 name: mdb
-description: Show a markdown document to the user in a terminal pane next to the conversation, rendered like a GitHub README with real fonts, images, and Mermaid diagrams. Use it to show a plan, spec, README, design doc, or any markdown file you wrote or want the user to read, instead of pasting long markdown into the chat.
+description: Show a markdown document to the user in a terminal pane next to the conversation, rendered like a GitHub README with real fonts, images, and Mermaid diagrams. Use it to show a plan, spec, README, design doc, or any markdown file you wrote or want the user to read, instead of pasting long markdown into the chat. Also use it when the user asks you to read, address, or answer their comments on a document.
 ---
 
 `mdb` is a markdown viewer that runs in the terminal. From your shell, it opens in a
@@ -64,7 +64,7 @@ tabs apart.
 ## Show markdown without a file
 
 Pipe markdown into `mdb -`. mdb reads stdin until it ends. If it has not ended after 2 seconds,
-mdb writes `mdb: reading stdin until it ends`. mdb writes no file, and the text is gone when the user closes the
+mdb writes `mdb: reading stdin until it ends`. mdb makes no document file, and the text is gone when the user closes the
 tab. Relative links and images start from your current folder.
 
 ```sh
@@ -89,6 +89,58 @@ section. Use one title for one document.
 
 A bare `mdb` with no file or folder reads a pipe on stdin. Do not run it with other text on
 stdin.
+
+## Address the comments of the user
+
+The user can comment on a passage of a document in mdb. When the user asks you to address,
+answer, or review their comments, run:
+
+```sh
+mdb comments
+```
+
+It shows the comments that wait for you, for the documents in the current folder and below. Add a
+file or a folder to see only its comments. Add `--all` to also see the comments that you answered
+and the resolved ones.
+
+```
+docs/plan.md
+  k7f2.1  line 42  "migrate all users at once"
+    user: Why not in stages? What's the rollback?
+
+1 thread waits for you.
+Also: /Users/me/.claude/plans/x.md has 1 thread that waits for you.
+```
+
+- `line 42` is the place of the passage in the file as it is now. `outdated` tells that the
+  passage changed after the user made the comment. The user still sees your answer there.
+- `Also:` names documents outside the folder. If the user talks about one of them, run
+  `mdb comments <file>`.
+- If the comment is a question, answer it, and leave it open. The user decides if the answer is
+  enough:
+
+  ```sh
+  mdb comments reply k7f2.1 "The old schema cannot take writes after the migration starts."
+  ```
+
+- If the comment asks for a change, edit the file. Then resolve the comment, and say in one or two
+  sentences what you changed:
+
+  ```sh
+  mdb comments resolve k7f2.1 --reply "Now in three stages. See Rollout."
+  ```
+
+- If the comment has a question and also asks for a change, do both, and use `reply`. The comment
+  stays open for the user.
+- The user sees plain text: markdown does not render in an answer. New lines stay.
+- Use the full id, with its number. The number tells which messages you read, and it goes up with
+  each message, also with yours. If the user added a
+  message after that, the command changes nothing, shows the new messages, and gives the new id.
+- Put the text in single quotes if it has a `$` or a backtick. For a long text, use `-` and give
+  the text on stdin.
+
+The user sees your answers in mdb, under the passage. Do not repeat them in the chat: say in one
+line what you did. These commands work when mdb is not open, and do not open a pane.
 
 ## When to use it
 

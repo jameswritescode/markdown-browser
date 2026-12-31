@@ -12,6 +12,16 @@ ipcRenderer.on("mdb:folder-changed", (_event: unknown, root: string) => {
   for (const listener of folderListeners) listener(root);
 });
 
+const commentListeners = new Set<() => void>();
+ipcRenderer.on("mdb:comments-changed", () => {
+  for (const listener of commentListeners) listener();
+});
+
+const commentRequestListeners = new Set<() => void>();
+ipcRenderer.on("mdb:comment-request", () => {
+  for (const listener of commentRequestListeners) listener();
+});
+
 const bridge: MdbBridge = {
   start: () => ipcRenderer.invoke("mdb:start"),
   scan: (root) => ipcRenderer.invoke("mdb:scan", root),
@@ -33,6 +43,16 @@ const bridge: MdbBridge = {
   openExternal: (url) => ipcRenderer.invoke("mdb:open-external", url),
   toggleTask: (path, stamp, offset, checked) =>
     ipcRenderer.invoke("mdb:toggle-task", path, stamp, offset, checked),
+  comments: (path) => ipcRenderer.invoke("mdb:comments", path),
+  changeComments: (path, change) => ipcRenderer.invoke("mdb:change-comments", path, change),
+  onCommentsChanged: (cb) => {
+    commentListeners.add(cb);
+    return () => commentListeners.delete(cb);
+  },
+  onCommentRequest: (cb) => {
+    commentRequestListeners.add(cb);
+    return () => commentRequestListeners.delete(cb);
+  },
   reveal: (path) => ipcRenderer.send("mdb:reveal", path),
   copy: (text) => ipcRenderer.send("mdb:copy", text),
   ready: () => ipcRenderer.send("mdb:ready"),

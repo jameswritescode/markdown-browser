@@ -1,5 +1,6 @@
 :root {
   color-scheme: dark;
+  --comment: var(--warning);
   --font-ui:
     -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
@@ -304,33 +305,42 @@ mark.hit {
   pointer-events: none;
 }
 
+/* The columns: the space before the outline, the outline, the document, and the comments. */
 .reader-content {
-  display: flex;
+  --right: 0px;
+  position: relative;
+  display: grid;
+  grid-template-columns: 0 0 minmax(0, 1fr) var(--right);
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
 
 .reader-scroll {
-  flex: 1;
+  grid-column: 3;
+  grid-row: 1;
   min-width: 0;
   overflow-y: auto;
   padding: 32px 32px 64px;
 }
 
 /* The outline and the document stay centered as a pair; only the document scrolls. */
-.reader-content.with-outline {
-  display: grid;
-  grid-template-columns: max(32px, (100% - 1140px) / 2) 220px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+.reader-content:has(> .sidebar.left:not([hidden])) {
+  grid-template-columns:
+    max(32px, (100% - var(--right) - 1140px) / 2) 220px minmax(0, 1fr)
+    var(--right);
 }
 
-.reader-content.with-outline .reader-scroll {
-  grid-column: 3;
+.sidebar.left:not([hidden]) ~ .reader-scroll {
   padding-left: 40px;
 }
 
-.reader-content.with-outline .markdown-body {
+.sidebar.left:not([hidden]) ~ .reader-scroll .markdown-body {
   margin-left: 0;
+}
+
+.reader-content:has(> .sidebar.right:not([hidden])) {
+  --right: 316px;
 }
 
 .reader .status {
@@ -370,20 +380,48 @@ mark.hit {
   background-color: color-mix(in srgb, var(--warning) 80%, transparent);
 }
 
-.outline {
-  display: none;
-}
-
-.reader-content.with-outline .outline {
-  display: block;
-  grid-column: 2;
+.sidebar {
+  grid-row: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 32px 0 16px;
   font-size: 13px;
+  user-select: none;
 }
 
-.outline-title {
+.sidebar[hidden] {
+  display: none;
+}
+
+.sidebar.left {
+  grid-column: 2;
+}
+
+.sidebar.right {
+  grid-column: 4;
+  padding-inline: 16px;
+}
+
+/*
+ * No room for the document and the comments: the comments go over the document. They have no
+ * background, because the color of the terminal shows behind the page. So the document is cut off.
+ */
+.reader-content.tight:has(> .sidebar.right:not([hidden])) {
+  --right: 0px;
+}
+
+.reader-content.tight:has(> .sidebar.right:not([hidden])) > :not(.sidebar.right) {
+  clip-path: inset(0 316px 0 0);
+}
+
+.tight > .sidebar.right {
+  position: absolute;
+  grid-column: 1 / -1;
+  inset: 0 0 0 auto;
+  width: 316px;
+}
+
+.sidebar-title {
   margin: 0 0 8px;
   font-size: 11px;
   font-weight: 600;
@@ -392,13 +430,17 @@ mark.hit {
   color: var(--muted);
 }
 
-.outline ul {
+.sidebar ul + .sidebar-title {
+  margin-top: 24px;
+}
+
+.sidebar ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.outline a {
+.sidebar-item {
   display: block;
   padding: 3px 10px;
   border-left: 2px solid var(--hairline);
@@ -409,23 +451,28 @@ mark.hit {
   white-space: nowrap;
 }
 
-.outline .level-2 a {
-  padding-left: 22px;
-}
-
-.outline .level-3 a {
-  padding-left: 34px;
-  font-size: 12px;
-}
-
-.outline a:hover {
+.sidebar-item:hover {
   color: var(--fg);
 }
 
-.outline a.active {
+.sidebar-item.active {
   color: var(--fg);
   border-left-color: var(--accent);
   background: var(--surface);
+}
+
+.sidebar-empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.outline .level-2 {
+  padding-left: 22px;
+}
+
+.outline .level-3 {
+  padding-left: 34px;
+  font-size: 12px;
 }
 
 .missing {
@@ -459,6 +506,313 @@ mark.hit {
   font-size: 12px;
   color: var(--caution);
   background: var(--surface);
+}
+
+/* Comments */
+
+/* The line tells a comment from a find match, which has the same color. */
+::highlight(mdb-comment) {
+  background-color: color-mix(in srgb, var(--comment) 26%, transparent);
+  text-decoration: underline 2px var(--comment);
+}
+
+::highlight(mdb-comment-faint) {
+  background-color: color-mix(in srgb, var(--tip) 14%, transparent);
+}
+
+::highlight(mdb-comment-draft) {
+  text-decoration: underline 2px dashed var(--comment);
+}
+
+::highlight(mdb-comment-current) {
+  background-color: color-mix(in srgb, var(--comment) 38%, transparent);
+  text-decoration: underline 2px var(--comment);
+}
+
+.markdown-body .comment-changed {
+  position: relative;
+}
+
+.markdown-body .comment-changed::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -12px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--comment);
+}
+
+/* The bullet or the number is next to the text. */
+.markdown-body li.comment-changed::before {
+  left: -2em;
+}
+
+/* A table cuts off what is outside it. */
+.markdown-body table.comment-changed::before {
+  left: 0;
+}
+
+/* A flat card in the color of its highlight, with an arrow to the passage. */
+.comment-box {
+  --tone: var(--comment);
+  position: relative;
+  isolation: isolate;
+  width: min(560px, 100%);
+  margin: -4px 0 20px;
+  padding: 12px;
+  color: var(--fg);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+  user-select: none;
+}
+
+.comment-box.resolved {
+  --tone: var(--tip);
+}
+
+.markdown-body li > .comment-box {
+  margin-top: 12px;
+}
+
+.comment-box::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tone) 13%, transparent);
+}
+
+/*
+ * The card and the arrow are one shape. The color is translucent, because the color of the terminal
+ * shows behind the document: two shapes would show a line where they meet.
+ */
+.comment-box.pointing::before {
+  top: -8px;
+  border-radius: 0;
+  clip-path: shape(
+    from 12px 8px,
+    hline to calc(var(--arrow) - 8px),
+    line to calc(var(--arrow) - 1.5px) 1.5px,
+    curve to calc(var(--arrow) + 1.5px) 1.5px with var(--arrow) 0px,
+    line to calc(var(--arrow) + 8px) 8px,
+    hline to calc(100% - 12px),
+    arc to 100% 20px of 12px cw,
+    vline to calc(100% - 12px),
+    arc to calc(100% - 12px) 100% of 12px cw,
+    hline to 12px,
+    arc to 0px calc(100% - 12px) of 12px cw,
+    vline to 20px,
+    arc to 12px 8px of 12px cw,
+    close
+  );
+}
+
+.in-comment .comment-text,
+.in-comment .comment-quote,
+.comment-list .comment-text {
+  user-select: text;
+}
+
+.comment-note,
+.comment-actions,
+.comment-author {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+}
+
+.comment-note {
+  display: block;
+  margin: 0 4px 4px;
+  color: var(--warning);
+}
+
+/* On the line of the first name, so that they never cover the text. */
+.comment-actions {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  display: flex;
+  gap: 14px;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.comment-box:hover .comment-actions,
+.comment-actions:has(.sure) {
+  opacity: 1;
+}
+
+.comment-actions button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.comment-actions .comment-id {
+  padding: 0 8px;
+  border-radius: 10px;
+  background: var(--surface-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.comment-actions button:hover {
+  color: var(--fg);
+}
+
+.comment-actions .comment-delete.sure {
+  color: var(--caution);
+}
+
+.comment-box .comment-quote {
+  margin: 0 4px 8px;
+  padding: 0 1em;
+  border-left: 0.25em solid var(--hairline);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.comment-message {
+  margin: 0 4px 10px;
+}
+
+.comment-author {
+  display: block;
+  font-weight: 600;
+}
+
+.comment-message.agent .comment-author {
+  color: var(--tone);
+}
+
+.comment-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.comment-prompt {
+  display: flex;
+  scroll-margin: 24px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+/* A new comment has only the field: the card is the field. */
+.comment-box:not(.thread) .comment-prompt {
+  padding: 0 90px 0 4px;
+  background: none;
+}
+
+.comment-field {
+  flex: 1;
+  min-width: 0;
+  max-height: 40vh;
+  padding: 0;
+  resize: none;
+  field-sizing: content;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  caret-color: var(--fg);
+}
+
+.comment-field::placeholder {
+  color: var(--muted);
+}
+
+.comment-box .comment-problem {
+  margin: 8px 4px 0;
+  color: var(--caution);
+}
+
+.comment-count {
+  flex: none;
+  margin-right: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--comment);
+  font: inherit;
+  cursor: pointer;
+}
+
+.comment-row {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 50px;
+  padding-block: 6px;
+  cursor: pointer;
+}
+
+.comment-row.active {
+  border-left-color: var(--comment);
+}
+
+.comment-row-text,
+.comment-row-quote {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.comment-row-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--fg);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.comment-row-quote,
+.comment-row-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.comment-row-note {
+  color: var(--warning);
+}
+
+.comment-row-note.new {
+  color: var(--accent);
+}
+
+/* The open box shows all that its row shows, and the row is the card. */
+.comment-row:has(> .comment-box) {
+  cursor: default;
+}
+
+.comment-row:has(> .comment-box) > :not(.comment-box) {
+  display: none;
+}
+
+.comment-row > .comment-box {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  white-space: normal;
+}
+
+.comment-row > .comment-box::before {
+  content: none;
+}
+
+/* There is no room next to the name. */
+.comment-row .comment-actions {
+  position: static;
+  margin: 0 4px 6px;
+  opacity: 1;
 }
 
 /* Document — modelled on GitHub's README rendering */

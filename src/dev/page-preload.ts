@@ -10,7 +10,8 @@ contextBridge.exposeInMainWorld("pixel", {
   quit: () => {},
 });
 
-// Lets a page test send a change event at a set time, as the main process can.
+// Lets a page test send an event at a set time, as the main process can.
 contextBridge.exposeInMainWorld("mdbTest", {
   changed: (path: string) => ipcRenderer.emit("mdb:changed", {}, path),
+  commentRequest: () => ipcRenderer.emit("mdb:comment-request", {}),
 });

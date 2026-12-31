@@ -34,7 +34,10 @@ interface PageMenu {
 function menuItems(menu: PageMenu): MenuItem[] {
   const items: MenuItem[] = [];
   if (menu.selectionText)
-    items.push({ id: "copy", label: "Copy", enabled: true, shortcut: COPY_SHORTCUT });
+    items.push(
+      { id: "copy", label: "Copy", enabled: true, shortcut: COPY_SHORTCUT },
+      { id: "comment", label: "Comment", enabled: true, shortcut: "c" },
+    );
   if (menu.linkURL)
     items.push({ id: "copy-link", label: "Copy link address", enabled: true, shortcut: "" });
   return items;
@@ -197,6 +200,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
             theme={theme}
             onAction={(id) => {
               if (id === "copy") root.setClipboard(menu.selectionText);
+              if (id === "comment") view?.webContents.send("mdb:comment-request");
               if (id === "copy-link") root.setClipboard(menu.linkURL);
               setMenu(null);
             }}

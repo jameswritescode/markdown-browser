@@ -14,6 +14,7 @@ Use mdb to find and read the markdown files in a folder. mdb is similar to [glow
 - Tabs, an outline, and find in the document.
 - Documents show changes to their files immediately.
 - Markdown from stdin, with no file.
+- Comments on a document, for your coding agent to answer. The answers show under the text.
 - Coding agents can show you documents in a pane next to the conversation.
 - One background process shows all your mdb panes. After an upgrade, open panes move to the new version and keep their tabs.
 
@@ -86,7 +87,9 @@ mdb has a skill for Claude Code and Codex. With the skill, an agent can show you
 mdb skill install
 ```
 
-After you update mdb, run the command again. For more information, read [Panes and coding agents](docs/usage.md#panes-and-coding-agents).
+You can also comment on a document in mdb. Select text, press `c`, and tell your agent to address your comments. The answers show in mdb. Read [Comments](docs/usage.md#comments).
+
+After you update mdb, run the install command for the skill again. For more information, read [Panes and coding agents](docs/usage.md#panes-and-coding-agents).
 
 ## Documentation
 

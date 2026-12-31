@@ -128,7 +128,7 @@ test("tabs open, switch, keep their own state, show file changes, and close", as
       `document.querySelector('.tab-pane:not(.background) .where').textContent + ' | ' + document.querySelector('.tab-pane:not(.background) .reader .hints').textContent`,
     ),
   ).toEqual(
-    "showcase.md · 1 of 4 · 65% | / find · esc files · ctrl+b outline · ctrl+[ back · ctrl+t new tab · ctrl+w close",
+    "showcase.md · 1 of 4 · 65% | / find · c comment · esc files · ctrl+b outline · ctrl+[ back · ctrl+t new tab · ctrl+w close",
   );
   expect(await page.eval(`T.open('build/page-files/tabs-live.md')`)).toEqual("tab");
   await expect.poll(() => page.eval("document.title")).toBe("Live");
