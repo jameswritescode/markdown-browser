@@ -41,6 +41,7 @@ Environment variables:
 | `MDB_ENGINE`        | `tgk` selects this engine. Each other value selects pixel and Electron.         |
 | `MDB_TGK_HOST`      | The path of `mdb-tgk-host`. The default is the build in `spike/tgk-host`.       |
 | `TGK_LADYBIRD_HOST` | The path of `tgk-ladybird-host`. The default is the runtime in `spike/runtime`. |
+| `MDB_TGK_SCALE`     | The device pixels for each CSS pixel, for example `2`. Then the scale is fixed. |
 | `MDB_SPIKE_TRACE`   | A file for the trace of tgk.                                                    |
 | `MDB_SPIKE_DEBUG`   | A folder for `host.log`, `sidecar.log`, `ladybird.log`, and the socket.         |
 | `MDB_SPIKE_NO_CSP`  | Set it to `1` for `build.mjs` to remove the content security policy.            |
@@ -60,15 +61,17 @@ The file list and its filter, a document, links between documents, history, the 
 
 A later `mdb` command finds the pane and opens its document there: a file, a folder, or stdin (`mdb -`, `--title`), with `--new` and `--replace`. The sidecar writes the record of the pane and serves its control socket (`sidecar/publish.ts`), with the same files and messages as an Electron pane. It writes the record only after the page calls `window.mdb.ready()`.
 
+**Scale.** tgk takes the device pixel ratio from the cell size at the start: 2 for a cell of 23 pixels or more, or else 1. It does not change the ratio later, and it does not see a cell size that changes when the grid stays the same. Thus the host looks at the cell size each second, and gives Ladybird the ratio itself (`tgk-host/src/scale.rs`). Cells of two times the size are a display with a scale of 2, and cells of half the size are a display with a scale of 1. A font zoom has smaller steps, and does not change the scale of the page. Set `MDB_TGK_SCALE` if the first guess is wrong. This works only in a terminal that gives its size in pixels to the kernel (`TIOCGWINSZ`), as Rex does.
+
+**Writes to the terminal.** tgk has no call for the title or for other sequences. The host waits until tgk has sent all its frames and the terminal has answered (`App::flush`), and only then writes. Thus the bytes cannot go into the middle of a frame.
+
 ## What does not work
 
 - **Transparent background.** Ladybird paints its own color under a transparent page. The spike always uses the background color of the terminal.
 - **The place in the document.** Ladybird has no scroll anchoring. When text above the view changes (live reload, or the outline opens or closes), the text in the view moves.
-- **Device pixel ratio.** tgk finds the ratio one time, at the start. If the cell size changes later, the page has the wrong scale. This occurs in a Rex pane that no window shows at the start.
 - **Clipboard.** `navigator.clipboard` fails in the page. The host only writes a line to the log for a copy.
 - **Right-click menu.** The page gets the `contextmenu` event, but there is no menu.
 - **Links to the web.** `openExternal` uses `rex open` only. Without Rex, it does nothing.
 - **The daemon and resume.** Each pane has its own Ladybird and its own sidecar. The terminal cannot start the pane again.
-- **Terminal title.** The host writes the title directly to the terminal. tgk has no call for it, and the bytes can go into the middle of a frame.
 - **Change of terminal colors.** The spike reads the colors one time, before tgk starts.
 - **Linux, and macOS before 15.** Not tested. The runtime has builds for macOS arm64 and Linux x86-64 only.

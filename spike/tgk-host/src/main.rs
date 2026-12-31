@@ -10,6 +10,7 @@
 //! - `MDB_TGK_NODE`: the Node program for the sidecar. The default is `node`.
 //! - `MDB_TGK_TRANSPORT`: `shared`, `file`, or `inline`. The default is the choice of tgk.
 //! - `MDB_TGK_FPS`: the most frames in each second. The default is 60.
+//! - `MDB_TGK_SCALE`: the device pixels for each CSS pixel. The default comes from the cell size.
 //! - `MDB_SPIKE_TRACE`: a file for the frame trace of tgk.
 //! - `MDB_SPIKE_DEBUG`: a folder for the log, and for the control socket that the tests use.
 
@@ -21,11 +22,19 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tgk::json::Json;
 use tgk::ladybird::{LadybirdOptions, LadybirdRenderer, Page};
-use tgk::{App, DisplayMode, Event, Options, RendererEvent, Step, SurfaceOptions, Transport};
+use tgk::{App, AppError, DisplayMode, Event, Options, RendererEvent, Step, SurfaceOptions, Transport};
+
+mod scale;
+use scale::{PageEvents, ScaledRenderer, terminal_cell};
+
+/// How often the host looks at the cell size of the terminal.
+const CELL_CHECK: Duration = Duration::from_secs(1);
+/// Asks the terminal for its cell size. tgk reads the answer.
+const QUERY_CELL: &[u8] = b"\x1b[16t";
 
 const DEFAULT_BUILD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../build");
 
@@ -57,16 +66,32 @@ fn percent(text: &str) -> String {
     out
 }
 
-/// Gives the terminal the title `mdb · <name>`, as mdb does through pixel. tgk has no call for
-/// the title. Thus this writes to the terminal directly, and the bytes can land in the middle of
-/// a frame that tgk writes at the same time. A real port needs a call in tgk for this.
-fn set_terminal_title(page_title: &str) {
+/// The bytes that give the terminal the title `mdb · <name>`, as mdb does through pixel.
+fn terminal_title(page_title: &str) -> Option<Vec<u8>> {
     if page_title.starts_with("file://") {
-        return;
+        return None;
     }
     let name: String = page_title.chars().filter(|c| !c.is_control()).take(120).collect();
-    if let Ok(mut tty) = OpenOptions::new().write(true).open("/dev/tty") {
-        let _ = write!(tty, "\x1b]2;mdb \u{b7} {name}\x1b\\");
+    Some(format!("\x1b]2;mdb \u{b7} {name}\x1b\\").into_bytes())
+}
+
+/// Bytes for the terminal that tgk has no call for. A write in the middle of a frame of tgk would
+/// break the frame. Thus they wait until tgk has sent all its frames and the terminal has
+/// answered them. Only the thread of the app sends frames, so no new frame can start in between.
+#[derive(Default)]
+struct BetweenFrames(Vec<u8>);
+
+impl BetweenFrames {
+    fn write(&mut self, app: &mut App) -> Result<(), AppError> {
+        // `flush` presents the frames that come in the meantime, so a moving page does not stop.
+        if self.0.is_empty() || !app.flush(Duration::from_millis(40))? {
+            return Ok(());
+        }
+        if let Ok(mut tty) = OpenOptions::new().write(true).open("/dev/tty") {
+            let _ = tty.write_all(&self.0);
+        }
+        self.0.clear();
+        Ok(())
     }
 }
 
@@ -152,15 +177,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         _ => None,
     };
     let fps = std::env::var("MDB_TGK_FPS").ok().and_then(|fps| fps.parse::<f64>().ok());
+    let scale = std::env::var("MDB_TGK_SCALE").ok().and_then(|scale| scale.parse::<f32>().ok());
+    let scale = scale.filter(|scale| (0.5..=4.0).contains(scale));
     let options = Options::default()
+        .device_pixel_ratio(scale)
         .transport(transport)
         .max_fps(fps.unwrap_or(60.0))
         .trace(std::env::var_os("MDB_SPIKE_TRACE").map(PathBuf::from));
     let mut app = App::open(options)?;
+    let events = PageEvents::default();
     let surface = app.add_surface(
         DisplayMode::Fullscreen { chrome_rows: 0 },
         SurfaceOptions::default().interactive(true),
-        Some(Box::new(renderer)),
+        Some(Box::new(ScaledRenderer::new(renderer, events.clone(), scale.is_some()))),
     )?;
     log.line(&format!(
         "app open: transport {:?}, grid {:?}, cell {:?}, dpr {}",
@@ -189,8 +218,26 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let result = (|| -> Result<(), Box<dyn Error>> {
+        let mut raw = BetweenFrames::default();
+        let mut cell = terminal_cell();
+        let mut checked = Instant::now();
         loop {
-            let event = match app.next(None)? {
+            raw.write(&mut app)?;
+            // tgk asks for the cell size only when the grid changes too. A window that moves to a
+            // display with a different scale can keep its grid.
+            if checked.elapsed() >= CELL_CHECK {
+                checked = Instant::now();
+                let now = terminal_cell();
+                if now != cell {
+                    cell = now;
+                    if now.is_some() && now != app.cell_size() {
+                        log.line(&format!("cell {now:?}, tgk has {:?}", app.cell_size()));
+                        raw.0.extend_from_slice(QUERY_CELL);
+                    }
+                }
+            }
+            let wait = if raw.0.is_empty() { CELL_CHECK } else { Duration::from_millis(50) };
+            let event = match app.next(Some(Instant::now() + wait))? {
                 Step::Exit(exit) => {
                     log.line(&format!("exit {exit:?}"));
                     return Ok(());
@@ -226,7 +273,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 RendererEvent::Ready => log.line("ladybird ready (page loaded)"),
                 RendererEvent::Title(title) => {
                     log.line(&format!("title {title}"));
-                    set_terminal_title(&title);
+                    raw.0.extend(terminal_title(&title).unwrap_or_default());
                 }
                 RendererEvent::Console(entry) => {
                     log.line(&format!("console {}: {}", entry.level, entry.text));
