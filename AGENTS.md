@@ -4,7 +4,7 @@ Instructions for coding agents that work in this repository.
 
 ## The project
 
-mdb is a markdown browser for the terminal. It is an Electron app that draws into the terminal with the kitty graphics protocol, through the [pixel](https://github.com/zenbu-labs/terminal-browser/tree/main/pixel) library. It targets macOS only.
+mdb is a markdown browser for the terminal. It is an Electron app that draws into the terminal with the kitty graphics protocol, through the [pixel](https://github.com/zenbu-labs/terminal-browser/tree/main/pixel) library. It targets macOS. Users also install it on Linux, so CI makes sure that it starts there.
 
 Read these documents before you change code:
 

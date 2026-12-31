@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, renameSync, statSync } from "node:fs";
 import type { Socket } from "node:net";
 import { dirname, join } from "node:path";
 import {
@@ -24,7 +24,22 @@ const DAEMON_START_MS = 60_000;
 // How long a CLI waits for the daemon of a different CLI, before it starts a daemon again.
 const TAKEOVER_MS = 10_000;
 
+const LOG_MAX_BYTES = 1024 * 1024;
+
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/**
+ * Opens the daemon log in `dir`, to add to it. A log of more than `max` bytes becomes
+ * `daemon.log.1` first, in place of the one from before. Thus the logs do not grow without limit.
+ */
+export function openDaemonLog(dir: string, max = LOG_MAX_BYTES): number {
+  mkdirSync(dir, { recursive: true });
+  const log = join(dir, "daemon.log");
+  try {
+    if (statSync(log).size > max) renameSync(log, `${log}.1`);
+  } catch {}
+  return openSync(log, "a");
+}
 
 /** A pane that mdb shows, in the daemon or in its own process. */
 export interface RunningPane {
@@ -235,9 +250,6 @@ async function connectOrStart(
  */
 function startDaemon(path: string): ReturnType<StartDaemon> {
   const profile = claimProfile(profileBase());
-  const logDir = dirname(path);
-  mkdirSync(logDir, { recursive: true });
-  const log = openSync(join(logDir, "daemon.log"), "a");
   // The daemon serves many panes: the settings of this pane go in its open-pane message.
   const env = { ...process.env };
   for (const name of [
@@ -262,6 +274,7 @@ function startDaemon(path: string): ReturnType<StartDaemon> {
     process.stderr.write(`mdb: ${sandbox}\n`);
     return { running: () => false };
   }
+  const log = openDaemonLog(dirname(path));
   const child = spawn(
     electron,
     [
@@ -273,6 +286,8 @@ function startDaemon(path: string): ReturnType<StartDaemon> {
     ],
     { detached: true, stdio: ["ignore", log, log], env, cwd: PACKAGE_ROOT },
   );
+  // The daemon has its own copy. This CLI runs as long as its pane, and must not keep an old log.
+  closeSync(log);
   let failed = false;
   child.on("error", (error) => {
     failed = true;

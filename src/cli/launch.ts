@@ -1,4 +1,5 @@
 import { basename, isAbsolute } from "node:path";
+import { VALUE_FLAGS } from "../core/args.ts";
 import { type InstanceInfo, PROTOCOL } from "../core/registry.ts";
 import type { WaitingInfo } from "../core/waiting.ts";
 import type { Direction, Launch, Render } from "../shared/types.ts";
@@ -51,19 +52,6 @@ export function splitCommand(
   if (tab) command.push("--tab", tab);
   return command;
 }
-
-const VALUE_FLAGS = new Set([
-  "--split",
-  "--size",
-  "--heading",
-  "--tab",
-  "--title",
-  "--wait-token",
-  "--fps",
-  "--frames",
-  "--present",
-  "--resume",
-]);
 
 /** The variables that tell pixel how to draw. */
 export function pixelEnv(render: Render): Record<string, string> {

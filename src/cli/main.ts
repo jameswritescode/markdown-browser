@@ -27,7 +27,7 @@ import {
   WAITING_NOTE,
   waitForSplit,
 } from "./deliver.ts";
-import { findHost, type Host, withDefaults } from "./host.ts";
+import { currentPane, findHost, type Host, withDefaults } from "./host.ts";
 import {
   chooseAction,
   headingWarning,
@@ -106,7 +106,7 @@ export async function main(argv: string[]): Promise<number> {
   const callerPath = callerTty().path;
   let from: Pane | null;
   try {
-    from = (await terminal.getCurrentPane?.({ tty: callerPath, cwd: process.cwd() })) ?? null;
+    from = await currentPane(terminal, callerPath);
   } catch (error) {
     return fail(`mdb: ${terminal.name}: ${(error as Error).message}`);
   }

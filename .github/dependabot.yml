@@ -9,6 +9,14 @@ updates:
       dev-dependencies:
         dependency-type: development
         update-types: [minor, patch]
+        # The build puts these packages in dist/, so each update gets its own pull request.
+        exclude-patterns:
+          - highlight.js
+          - ignore
+          - markdown-it*
+          - pele
+          - sanitize-html
+          - yaml
     ignore:
       # pixel 0.2.10 and later finds Rex itself and skips the mdb Rex host. Update it by hand.
       - dependency-name: "@zenbu-labs/pixel"

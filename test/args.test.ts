@@ -178,6 +178,28 @@ test("a bad frame rate, frame transport, or present method is an error", () => {
   );
 });
 
+test("an option with no value is an error, and does not take the next option as its value", () => {
+  expect(render(["--fps"])).toBe("mdb: --fps takes a number from 1 to 240");
+  expect(render(["--fps", "--new"])).toBe("mdb: --fps takes a number from 1 to 240");
+  expect(render(["--fps"], { MDB_FPS: "45" })).toBe("mdb: --fps takes a number from 1 to 240");
+  expect(render(["--frames", "--new"])).toBe("mdb: --frames takes shared, file, or inline");
+  expect(render(["--present"])).toBe("mdb: --present takes full, patched, or animation");
+  expect(render(["--heading", "--nope"])).toBe("mdb: unknown option --nope");
+  expect(parseArgs(["--heading", "--new"], "/w", {})).toEqual({
+    error: "mdb: --heading takes a value",
+  });
+  expect(parseArgs(["--split", "--fps", "24"], "/w", {})).toEqual({
+    error: "mdb: --split takes right, left, down, or up",
+  });
+  expect(parseArgs(["--size", "--fps=24"], "/w", {})).toEqual({
+    error: "mdb: --size takes a number between 0.2 and 0.95",
+  });
+  expect(parseArgs(["--heading", "-h", "--fps=24"], "/w", {})).toMatchObject({
+    start: { heading: "-h" },
+    render: { fps: 24 },
+  });
+});
+
 test("render options that are not given stay empty, so that the host can choose them", () => {
   expect(render([], { REX_SESSION: "session:S", REX_BLOCK: "block:B" })).toEqual({
     fps: null,

@@ -47,7 +47,7 @@ export function createTab(host: HTMLElement, startRoot: string, hooks: TabHooks)
     finder?.update(scan);
   };
 
-  const showFinder = async () => {
+  const showFinder = async (): Promise<void> => {
     reader.hide();
     if (finder) void rescan();
     else {
@@ -59,8 +59,10 @@ export function createTab(host: HTMLElement, startRoot: string, hooks: TabHooks)
       const scan = await window.mdb.scan(scanRoot);
       loading.remove();
       scanning = false;
-      // The tab closed, or took another folder or another document, while the scan ran.
-      if (destroyed || scanRoot !== root || reader.currentPath()) return;
+      // The tab closed, or took another document, while the scan ran.
+      if (destroyed || reader.currentPath()) return;
+      // The tab took another folder. A call for that folder came during the scan, and did nothing.
+      if (scanRoot !== root) return showFinder();
       finder = mountFinder(pane, {
         scan,
         isActive: hooks.isActive,

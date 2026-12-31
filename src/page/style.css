@@ -298,7 +298,7 @@ mark.hit {
   height: 100%;
 }
 
-.reader.loading {
+.reader.rendering {
   position: absolute;
   inset: 0;
   visibility: hidden;

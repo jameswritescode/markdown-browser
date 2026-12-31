@@ -100,8 +100,8 @@ mdb comments
 ```
 
 It shows the comments that wait for you, for the documents in the current folder and below. Add a
-file or a folder to see only its comments. Add `--all` to also see the comments that you answered
-and the resolved ones.
+file or a folder to see only its comments. Add `--all` to also see the comments that you answered,
+the resolved ones, and the comments of documents that are gone.
 
 ```
 docs/plan.md

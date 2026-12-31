@@ -50,7 +50,7 @@ pnpm exec vitest run --config vitest.page.config.mts reader
 pnpm exec vitest run --config vitest.page.config.mts -t outline
 ```
 
-`pnpm test` does not run the page tests, because they need a build and they are slower. `pnpm test:all` runs the two types of test.
+`pnpm test` does not run the page tests, because they need a build and they are slower. `pnpm test` does not build mdb. `pnpm test:all` runs the unit tests, the page tests, and the smoke tests.
 
 ### How the page tests work
 
@@ -145,6 +145,8 @@ The smoke tests (`test/smoke/`) start the real `mdb` in a pseudo-terminal: one t
 - mdb sends kitty graphics to the terminal within 30 seconds.
 - mdb still runs 2 seconds after it drew.
 - The logs of mdb have no errors: the daemon log, and the pixel log.
+
+`test/smoke/launcher.test.ts` runs the built `mdb` command with bad arguments, and checks the error message and the exit code. It is a smoke test because it needs the build.
 
 Each test uses its own state folder in `build/smoke/`. Thus it starts its own daemon, and never uses a daemon that shows your panes. It stops its daemon at the end. With no path, mdb shows the file list of the repository. Set `MDB_SMOKE_PATH` to open a file or a folder. The smoke tests do not show the page. Use the page tests for that.
 

@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import type { Server, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { openInDaemon, type RunningPane } from "../src/cli/daemon-client.ts";
+import { openDaemonLog, openInDaemon, type RunningPane } from "../src/cli/daemon-client.ts";
 import { type DaemonMessage, listenDaemon, onMessages, send } from "../src/core/daemon.ts";
 import type { PaneSnapshot, StartOptions } from "../src/shared/types.ts";
 
@@ -327,4 +327,35 @@ test("the CLI knows when the user ended the pane", async () => {
   send(daemon.opens[1]!.socket, { type: "closed", code: 0 });
   expect(await lost.exited).toBe(0);
   expect(lost.byUser()).toBe(false);
+});
+
+test("a daemon log over the size limit becomes daemon.log.1, and a new log starts", () => {
+  const log = join(state, "daemon.log");
+  const add = (text: string, max: number) => {
+    const file = openDaemonLog(state, max);
+    writeSync(file, text);
+    closeSync(file);
+  };
+  add("one\n", 8);
+  add("two\n", 8);
+  expect(readFileSync(log, "utf8")).toBe("one\ntwo\n");
+  expect(() => readFileSync(`${log}.1`)).toThrow();
+
+  add("three\n", 8);
+  expect(readFileSync(log, "utf8")).toBe("one\ntwo\nthree\n");
+  add("four\n", 8);
+  expect(readFileSync(`${log}.1`, "utf8")).toBe("one\ntwo\nthree\n");
+  expect(readFileSync(log, "utf8")).toBe("four\n");
+
+  writeFileSync(log, "a newer long log\n");
+  add("five\n", 8);
+  expect(readFileSync(`${log}.1`, "utf8")).toBe("a newer long log\n");
+  expect(readFileSync(log, "utf8")).toBe("five\n");
+});
+
+test("the daemon log starts in a state folder that is not there yet", () => {
+  const file = openDaemonLog(join(state, "new", "mdb"));
+  writeSync(file, "one\n");
+  closeSync(file);
+  expect(readFileSync(join(state, "new", "mdb", "daemon.log"), "utf8")).toBe("one\n");
 });

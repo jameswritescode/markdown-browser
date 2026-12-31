@@ -207,7 +207,9 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
   };
 
   const scrollToId = (id: string) => {
-    const target = document.getElementById(id) ?? document.getElementById(`user-content-${id}`);
+    // The documents of the other tabs are in the page too, and can have the same id.
+    const byId = (value: string) => article.querySelector(`#${CSS.escape(value)}`);
+    const target = byId(id) ?? byId(`user-content-${id}`);
     if (!target) return false;
     scrollToTop(target.getBoundingClientRect().top - 16);
     return true;
@@ -562,7 +564,7 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
   let loads = 0;
 
   const onKey = (event: KeyboardEvent) => {
-    if (root.hidden || root.classList.contains("loading") || !opts.isActive()) return;
+    if (root.hidden || root.classList.contains("rendering") || !opts.isActive()) return;
     if (event.target === findInput) return;
     const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
     const page = scroller.clientHeight * 0.9;
@@ -617,13 +619,13 @@ export function mountReader(host: HTMLElement, opts: ReaderOptions) {
     const hiding = root.hidden || loads > 0;
     if (hiding) {
       loads++;
-      root.classList.add("loading");
+      root.classList.add("rendering");
     }
     root.hidden = false;
     try {
       return await work();
     } finally {
-      if (hiding && --loads === 0) root.classList.remove("loading");
+      if (hiding && --loads === 0) root.classList.remove("rendering");
     }
   };
 

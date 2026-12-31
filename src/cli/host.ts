@@ -1,4 +1,4 @@
-import { detect, type Terminal } from "@zenbu-labs/pixel/terminal";
+import { detect, type Pane, type Run, type Terminal } from "@zenbu-labs/pixel/terminal";
 import type { Render } from "../shared/types.ts";
 import { rexHost } from "./rex.ts";
 
@@ -19,18 +19,37 @@ const PIXEL_CHOOSES: Render = { fps: null, frames: null, present: null };
 /** The terminals where mdb must do more than pixel does, by the name that pixel gives them. */
 const HOSTS = new Map<string, (terminal: Terminal) => Host>([["rex", rexHost]]);
 
-export function findHost(env: NodeJS.ProcessEnv): Host {
-  const terminal = detect(env);
+/** `run` runs the commands of the terminal. Without it, pixel runs them. */
+export function findHost(env: NodeJS.ProcessEnv, run?: Run): Host {
+  const terminal = detect(env, run);
   const own = terminal && HOSTS.get(terminal.name);
   return terminal && own ? own(terminal) : pixelHost(terminal, env);
 }
 
+/**
+ * The pane that this process runs in. The CLI that opens a pane and the mdb in a pane both find
+ * the tab with it, so that they give the tab the same name.
+ */
+export async function currentPane(terminal: Terminal, tty: string | null): Promise<Pane | null> {
+  return (await terminal.getCurrentPane?.({ tty, cwd: process.cwd() })) ?? null;
+}
+
+/**
+ * The terminals that find the pane from a variable of the pane, with one command of their own.
+ * For other terminals, pixel must script the app, and that is too slow for each start of mdb.
+ */
+const FINDS_PANE = new Set(["tmux", "wezterm", "kitty"]);
+
 /** Every terminal where pixel does all the work. */
-function pixelHost(terminal: Terminal | null, env: NodeJS.ProcessEnv): Host {
+export function pixelHost(terminal: Terminal | null, env: NodeJS.ProcessEnv): Host {
   return {
     terminal,
     render: PIXEL_CHOOSES,
-    tab: async () => env.CMUX_WORKSPACE_ID ?? env.HERDR_TAB_ID ?? null,
+    async tab() {
+      const known = env.CMUX_WORKSPACE_ID ?? env.HERDR_TAB_ID;
+      if (known || !terminal || !FINDS_PANE.has(terminal.name)) return known ?? null;
+      return (await currentPane(terminal, null).catch(() => null))?.tab ?? null;
+    },
     ready: async () => {},
   };
 }

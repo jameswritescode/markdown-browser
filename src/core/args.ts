@@ -6,7 +6,8 @@ import { isMarkdownPath } from "./scan.ts";
 const DIRECTIONS: readonly string[] = ["right", "left", "down", "up"];
 const FRAMES: readonly string[] = ["shared", "file", "inline"];
 const PRESENTS: readonly string[] = ["full", "patched", "animation"];
-const VALUE_FLAGS = new Set([
+/** The options that take a value. */
+export const VALUE_FLAGS = new Set([
   "--split",
   "--size",
   "--heading",
@@ -28,7 +29,7 @@ export function parseArgs(
   let fresh = false;
   let replace = false;
   let stdin = false;
-  const values = new Map<string, string | undefined>();
+  const values = new Map<string, string>();
   const paths: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -38,9 +39,12 @@ export function parseArgs(
     else if (arg === "--replace") replace = true;
     else if (arg === "-") stdin = true;
     else if (VALUE_FLAGS.has(flag)) {
-      const value = inline ?? argv[i + 1];
-      if (inline === undefined && value !== undefined) i++;
-      values.set(flag, value?.startsWith("--") ? undefined : value);
+      // The next option is not a value. An option with no value has the empty value, which no
+      // option takes.
+      const value = inline ?? argv[i + 1] ?? "";
+      const given = !value.startsWith("--");
+      if (inline === undefined && given && i + 1 < argv.length) i++;
+      values.set(flag, given ? value : "");
     } else if (arg.startsWith("-")) return { error: `mdb: unknown option ${arg}` };
     else paths.push(arg);
   }
@@ -100,7 +104,7 @@ export function parseArgs(
 }
 
 function renderOptions(
-  values: Map<string, string | undefined>,
+  values: Map<string, string>,
   env: NodeJS.ProcessEnv,
 ): Render | { error: string } {
   const given = (flag: string, variable: string): [string, string | undefined] =>

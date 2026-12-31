@@ -14,6 +14,7 @@ import { hasDisplay } from "../core/display.ts";
 import { terminalTitle } from "../core/terminal-title.ts";
 import type { StartOptions } from "../shared/types.ts";
 import { ContextMenu, type MenuItem } from "./context-menu.tsx";
+import { devtoolsOn } from "./devtools.ts";
 import { attachIpc } from "./ipc.ts";
 import { lockNavigation, resetZoomOnLoad } from "./navigation.ts";
 import { oncePerValue } from "./once-per-value.ts";
@@ -77,6 +78,8 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
   // On a server, Electron sees one display that is not real, with a scale of 1. The display of the
   // user is on a different computer, and only the size of the terminal cells tells its scale.
   const seesDisplay = hasDisplay(process.env, process.platform);
+  // Without the prop, pixel turns the DevTools on when NODE_ENV is not "production".
+  const devtools = devtoolsOn(config.env, process.env);
 
   // pixel takes the scale of the display that has the mouse pointer when the pane starts. The pane
   // can be on a different display, and then the page is too large or too small. The user presses
@@ -178,6 +181,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
           src={PAGE_URL}
           preload={PRELOAD}
           autoFocus
+          devtools={devtools}
           onOpenWindow="deny"
           browserWindowOptions={{ transparent: true, backgroundColor: "#00000000" }}
           style={{ width: "100%", height: "100%" }}
