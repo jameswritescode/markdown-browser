@@ -21,6 +21,8 @@ import { fail } from "./report.ts";
 
 // The first start of a new Electron can take long: macOS checks the app first.
 const DAEMON_START_MS = 60_000;
+// How long a CLI waits for the daemon of a different CLI, before it starts a daemon again.
+const TAKEOVER_MS = 10_000;
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -37,8 +39,12 @@ export interface RunningPane {
   openedAt: (() => number | null) | null;
 }
 
-/** Starts a daemon on the socket. `running` is false when it could not start, or stopped. */
-export type StartDaemon = (path: string) => { running(): boolean };
+/**
+ * Starts a daemon on the socket. `running` is false when it could not start, or stopped. `gaveWay`
+ * is true when it stopped with no error: a different daemon has the socket, or a CLI of a newer
+ * build told it to move.
+ */
+export type StartDaemon = (path: string) => { running(): boolean; gaveWay?(): boolean };
 
 export interface DaemonClientOptions {
   /** The daemon socket. */
@@ -46,6 +52,8 @@ export interface DaemonClientOptions {
   start?: StartDaemon;
   /** Gets each new snapshot of the pane. */
   onSnapshot?: (snapshot: PaneSnapshot) => void;
+  /** How long to wait for the daemon of a different CLI, after the daemon of this CLI gave way. */
+  takeoverMs?: number;
 }
 
 /**
@@ -56,9 +64,27 @@ export interface DaemonClientOptions {
 export async function openInDaemon(
   pane: Omit<OpenPane, "type" | "protocol">,
   stdin: { sent(): boolean; resend(): void } = { sent: () => false, resend: () => {} },
-  { path = daemonSocket(), start = startDaemon, onSnapshot }: DaemonClientOptions = {},
+  {
+    path = daemonSocket(),
+    start = startDaemon,
+    onSnapshot,
+    takeoverMs = TAKEOVER_MS,
+  }: DaemonClientOptions = {},
 ): Promise<number | RunningPane> {
-  const first = await connectOrStart(path, start);
+  // The last daemon that this CLI started, until a daemon shows the pane.
+  let own: ReturnType<StartDaemon> | null = null;
+  const connect = () => connectOrStart(path, (to) => (own = start(to)), takeoverMs);
+  /**
+   * Connects again after a daemon dropped the pane before it showed it. If the daemon of this CLI
+   * gave way, a CLI of a newer build starts its own daemon: wait for that daemon first, so that
+   * this CLI does not start a daemon of an older build again.
+   */
+  const connectAgain = async () => {
+    const gaveWay = own?.gaveWay?.() === true;
+    own = null;
+    return (gaveWay && (await waitForDaemon(path, takeoverMs))) || (await connect());
+  };
+  const first = await connect();
   if (!first)
     return fail(
       `mdb: the mdb daemon did not start. Its log is ${join(dirname(path), "daemon.log")}`,
@@ -95,6 +121,7 @@ export async function openInDaemon(
           snapshot = message.snapshot;
           onSnapshot?.(snapshot);
         } else if (message.type === "opened") {
+          own = null;
           opened = true;
           openedAt = Date.now();
         } else if (message.type === "move") moved = true;
@@ -108,21 +135,19 @@ export async function openInDaemon(
           // The daemon of an older build quits. The CLI that asked for the upgrade starts the new
           // daemon. The others wait for it, so that they do not start a daemon of an older build.
           await sleep(100);
-          next =
-            (opened && (await waitForDaemon(path, DAEMON_START_MS))) ||
-            (await connectOrStart(path, start));
+          next = (opened && (await waitForDaemon(path, DAEMON_START_MS))) || (await connectAgain());
         } else if (!opened) {
           if (!early.allow())
             return finish(
               fail("mdb: the mdb daemon stopped 10 times in 60s before it showed the pane"),
             );
           await sleep(100);
-          next = await connectOrStart(path, start);
+          next = await connectAgain();
         } else {
           if (!restarts.allow()) return finish(fail("mdb: the mdb daemon stopped 3 times in 60s"));
           // A daemon that was killed goes away in a moment: do not connect to it again.
           await sleep(100);
-          next = await connectOrStart(path, start);
+          next = await connect();
         }
         if (!next) return finish(fail("mdb: the mdb daemon stopped, and did not start again"));
         // The CLI stopped the pane while it waited for the daemon.
@@ -163,7 +188,11 @@ async function waitForDaemon(path: string, ms: number): Promise<Socket | null> {
 }
 
 /** Connects to the daemon. Only one CLI starts it; the others wait for its socket. */
-async function connectOrStart(path: string, start: StartDaemon): Promise<Socket | null> {
+async function connectOrStart(
+  path: string,
+  start: StartDaemon,
+  takeoverMs: number,
+): Promise<Socket | null> {
   let socket = await connectDaemon(path);
   const deadline = Date.now() + DAEMON_START_MS;
   while (!socket && Date.now() < deadline) {
@@ -182,7 +211,12 @@ async function connectOrStart(path: string, start: StartDaemon): Promise<Socket 
         if (!socket && !started.running()) {
           socket = await connectDaemon(path);
           release();
-          return socket;
+          if (socket || !started.gaveWay?.()) return socket;
+          // A CLI of a newer build told the daemon to move before this CLI connected. That CLI
+          // starts its own daemon now, which is not there yet. Without the lock, it can start.
+          const left = deadline - Date.now();
+          socket = await waitForDaemon(path, Math.min(takeoverMs, left));
+          continue;
         }
       }
       release();
@@ -199,7 +233,7 @@ async function connectOrStart(path: string, start: StartDaemon): Promise<Socket 
  * a terminal, and the daemon has none. Thus this starts pixel's Electron with pixel's bootstrap,
  * as the pixel command does.
  */
-function startDaemon(path: string): { running(): boolean } {
+function startDaemon(path: string): ReturnType<StartDaemon> {
   const profile = claimProfile(profileBase());
   const logDir = dirname(path);
   mkdirSync(logDir, { recursive: true });
@@ -248,5 +282,8 @@ function startDaemon(path: string): { running(): boolean } {
   if (child.pid) profile.handOver(child.pid);
   else profile.release();
   child.unref();
-  return { running: () => !failed && child.exitCode === null && child.signalCode === null };
+  return {
+    running: () => !failed && child.exitCode === null && child.signalCode === null,
+    gaveWay: () => !failed && child.exitCode === 0,
+  };
 }
