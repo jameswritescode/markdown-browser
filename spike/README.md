@@ -61,6 +61,8 @@ The file list and its filter, a document, links between documents, history, the 
 
 A later `mdb` command finds the pane and opens its document there: a file, a folder, or stdin (`mdb -`, `--title`), with `--new` and `--replace`. The sidecar writes the record of the pane and serves its control socket (`sidecar/publish.ts`), with the same files and messages as an Electron pane. It writes the record only after the page calls `window.mdb.ready()`.
 
+**The place in the document.** Ladybird has no scroll anchoring. The page keeps the text at the top of the view in place itself (`src/page/keep-place.ts`) when the outline opens or closes, when the width changes, and after a live reload.
+
 **Scale.** tgk takes the device pixel ratio from the cell size at the start: 2 for a cell of 23 pixels or more, or else 1. It does not change the ratio later, and it does not see a cell size that changes when the grid stays the same. Thus the host looks at the cell size each second, and gives Ladybird the ratio itself (`tgk-host/src/scale.rs`). Cells of two times the size are a display with a scale of 2, and cells of half the size are a display with a scale of 1. A font zoom has smaller steps, and does not change the scale of the page. Set `MDB_TGK_SCALE` if the first guess is wrong. This works only in a terminal that gives its size in pixels to the kernel (`TIOCGWINSZ`), as Rex does.
 
 **Clipboard.** The copy buttons, `ctrl+c` and `cmd+c` with a selection, and the other copies of the page go to the terminal as OSC 52. Thus the text gets to the clipboard of the computer that shows the terminal. The host gives the text to tgk as if the page wrote to its clipboard, and tgk sends it in order with its frames. tgk does not copy more than 1 MiB, and shows a note. `ctrl+c` with no selection quits, as in mdb.
@@ -70,7 +72,6 @@ A later `mdb` command finds the pane and opens its document there: a file, a fol
 ## What does not work
 
 - **Transparent background.** Ladybird paints its own color under a transparent page. The spike always uses the background color of the terminal.
-- **The place in the document.** Ladybird has no scroll anchoring. When text above the view changes (live reload, or the outline opens or closes), the text in the view moves.
 - **Right-click menu.** The page gets the `contextmenu` event, but there is no menu.
 - **Links to the web.** `openExternal` uses `rex open` only. Without Rex, it does nothing.
 - **The daemon and resume.** Each pane has its own Ladybird and its own sidecar. The terminal cannot start the pane again.

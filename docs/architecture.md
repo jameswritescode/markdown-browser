@@ -72,6 +72,7 @@ The page is a plain DOM app. It does not use a framework. esbuild bundles `src/p
 | `find.ts`, `history.ts` | Find matches in text, and back and forward history.                                                           |
 | `copy-code.ts`          | The copy button on code blocks.                                                                               |
 | `legend.ts`             | Reads the legend of a diagram from its comments and its classes.                                              |
+| `keep-place.ts`         | Keeps the text in view in place, for a browser that does not. `place.ts` has the logic without the DOM.       |
 | `comments.ts`           | The comments of a reader: the highlights, the open box, the drafts, and the steps from one to the next.       |
 | `comment-box.ts`        | The box for a new comment or a thread. `comment-list.ts` is the sidebar with all the comments.                |
 | `sidebar.ts`            | A sidebar with sections of items and a mark on one item. The outline and the comments use it.                 |
@@ -81,6 +82,8 @@ The page is a plain DOM app. It does not use a framework. esbuild bundles `src/p
 ### The place of the reader
 
 When the width of the document changes, the text wraps again. Chromium then keeps the text at the top of the view in place (scroll anchoring). Chromium does not do this when the padding or the margin of the scroller or the document changes at the same time. Thus the styles for the outline change only the grid columns and `justify-content`.
+
+A browser with no scroll anchoring, such as Ladybird (the experiment in `spike/`), does not keep the text in place. There, `keepPlace` (`src/page/keep-place.ts`) does it. It keeps the character at the top of the view after each scroll, and scrolls back to it when the size of the document changes. For a live reload, it finds the block at the top of the view again by its text (`blockAfter` in `src/page/place.ts`). In Chromium it does nothing.
 
 ### Tabs
 
