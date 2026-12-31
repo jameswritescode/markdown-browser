@@ -32,6 +32,8 @@ const DRAFT_HIGHLIGHT = "mdb-comment-draft";
 const CURRENT_HIGHLIGHT = "mdb-comment-current";
 const CHANGED_CLASS = "comment-changed";
 const OVER_HINTS = "m next · M previous · esc close";
+/** Room for the arrow between the passage and the box. */
+const BOX_GAP = 12;
 const LOST: Placement = { kind: "lost" };
 
 /** What the open box is for. */
@@ -49,6 +51,8 @@ interface Open {
   scroll: { from: number; to: number } | null;
   /** The box shows in its row of the sidebar, because the document does not have the passage. */
   inList: boolean;
+  /** Where the box goes when the passage is gone: near the top of the view, as it was then. */
+  lostTop: number;
 }
 
 export interface CommentCounts {
@@ -146,44 +150,36 @@ export function mountComments(
     );
   };
 
-  /** Puts the box below its passage, or near the top of the view when the passage is gone. */
+  /** Puts the box in its row of the sidebar, or over the document. */
   const placeBox = (state: Open) => {
     const { box } = state;
     const place = placeOf(openKey(state), state.anchor);
     box.setPlace(place.kind);
-    queueMicrotask(pointBox);
     const slot = state.inList ? list.item(openKey(state)) : null;
-    if (slot) {
-      slot.append(box.element);
-      return;
-    }
-    const block =
-      place.kind === "found"
-        ? blockAt(place.end - 1)
-        : place.kind === "changed"
-          ? blockAt(place.at)
-          : null;
-    if (block?.tagName === "LI") {
-      // The text of the item comes before the lists in it.
-      const list = [...block.children].find((child) => child.matches("ul, ol"));
-      if (list) list.before(box.element);
-      else block.append(box.element);
-    } else if (block && block !== article) block.after(box.element);
-    else {
-      const top = scroller.getBoundingClientRect().top;
-      const first = [...article.children].find(
-        (child) => child !== box.element && child.getBoundingClientRect().bottom > top + 1,
-      );
-      if (first) first.after(box.element);
-      else article.append(box.element);
-    }
+    (slot ?? article).append(box.element);
+    state.lostTop = scroller.getBoundingClientRect().top - article.getBoundingClientRect().top + 16;
+    pointBox();
   };
 
-  /** Puts the arrow of the box at the end of its passage, which is the part next to the box. */
+  /** Puts the box below the last line of its passage, with its arrow there. */
   const pointBox = () => {
     if (!open) return;
-    const last = open.inList ? undefined : rangesOf(openKey(open), open.anchor).at(-1);
-    open.box.pointAt([...(last?.getClientRects() ?? [])].at(-1) ?? null);
+    const { box, inList, anchor, lostTop } = open;
+    box.fit();
+    if (inList) {
+      box.floatAt(null);
+      box.pointAt(null);
+      return;
+    }
+    const last = rangesOf(openKey(open), anchor).at(-1);
+    const line = [...(last?.getClientRects() ?? [])].at(-1) ?? null;
+    const place = placeOf(openKey(open), anchor);
+    const below =
+      line ?? (place.kind === "changed" ? blockAt(place.at)?.getBoundingClientRect() : null);
+    box.floatAt(
+      below ? below.bottom - article.getBoundingClientRect().top + BOX_GAP : Math.max(0, lostTop),
+    );
+    box.pointAt(line);
   };
   // The outline, the size of the pane, and the zoom move the words.
   const resized = new ResizeObserver(pointBox);
@@ -293,6 +289,7 @@ export function mountComments(
       stored: draft !== null,
       scroll: null,
       inList: false,
+      lostTop: 0,
     };
     const key = openKey(state);
     state.inList = list.shown() && placeOf(key, anchor).kind === "lost" && list.item(key) !== null;
@@ -577,7 +574,9 @@ export function mountComments(
     // With more than one comment here, each click goes to the next one.
     const current = open;
     const at = hits.findIndex(({ id }) => current !== null && id === openKey(current));
-    hits[(at + 1) % hits.length]?.open();
+    if (hits.length) hits[(at + 1) % hits.length]!.open();
+    // The box covers the text, so a click next to it puts it away. The text in it stays as a draft.
+    else if (open && !open.inList) close(true);
   };
   article.addEventListener("click", onClick);
 
@@ -641,6 +640,10 @@ export function mountComments(
         hideList();
       } else if (event.key === "Escape") close(true);
       else if (plain && event.key === "Enter") open.box.focus();
+      else if (plain && (event.key === "j" || event.key === "ArrowDown"))
+        return open.box.scrollBy(60);
+      else if (plain && (event.key === "k" || event.key === "ArrowUp"))
+        return open.box.scrollBy(-60);
       else if (event.ctrlKey && event.key === "r") void toggle(open);
       else return false;
       return true;
