@@ -322,21 +322,24 @@ mark.hit {
   min-width: 0;
   overflow-y: auto;
   padding: 32px 32px 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 880px);
+  justify-content: center;
 }
 
-/* The outline and the document stay centered as a pair; only the document scrolls. */
+/*
+ * The outline and the document stay centered as a pair; only the document scrolls. Do not change the
+ * padding or the margin of the scroller or the document here: Chromium then does not keep the place
+ * of the reader (scroll anchoring) when the text wraps again.
+ */
 .reader-content:has(> .sidebar.left:not([hidden])) {
   grid-template-columns:
-    max(32px, (100% - var(--right) - 1140px) / 2) 220px minmax(0, 1fr)
+    max(32px, (100% - var(--right) - 1140px) / 2) 228px minmax(0, 1fr)
     var(--right);
 }
 
 .sidebar.left:not([hidden]) ~ .reader-scroll {
-  padding-left: 40px;
-}
-
-.sidebar.left:not([hidden]) ~ .reader-scroll .markdown-body {
-  margin-left: 0;
+  justify-content: start;
 }
 
 .reader-content:has(> .sidebar.right:not([hidden])) {
@@ -394,6 +397,7 @@ mark.hit {
 }
 
 .sidebar.left {
+  margin-right: 8px;
   grid-column: 2;
 }
 
@@ -818,9 +822,7 @@ mark.hit {
 /* Document — modelled on GitHub's README rendering */
 
 .markdown-body {
-  max-width: 880px;
   min-width: 0;
-  margin: 0 auto;
   font-size: 16px;
   line-height: 1.6;
   overflow-wrap: break-word;

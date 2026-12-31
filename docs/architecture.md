@@ -78,6 +78,10 @@ The page is a plain DOM app. It does not use a framework. esbuild bundles `src/p
 | `doc-text.ts`           | The text of the document in the DOM, and the way from an offset in it to a range and back.                    |
 | `style.css`             | All the styles. The colors come from CSS variables that `src/core/theme.ts` makes from the terminal colors.   |
 
+### The place of the reader
+
+When the width of the document changes, the text wraps again. Chromium then keeps the text at the top of the view in place (scroll anchoring). Chromium does not do this when the padding or the margin of the scroller or the document changes at the same time. Thus the styles for the outline change only the grid columns and `justify-content`.
+
 ### Tabs
 
 Each tab is a `.tab-pane` element in `.tab-body`. All the panes are in the same position, one on top of the other. A tab that you do not see has the class `background`, which sets `visibility: hidden`. mdb does not use `display: none`, because the reader of a background tab must keep its layout. Then a live reload keeps the scroll position.
