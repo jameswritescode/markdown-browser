@@ -1,0 +1,183 @@
+// The Node side of the tgk spike. It does the work of the Electron main process for one page:
+// it answers the calls of the `window.mdb` bridge with the code in `src/core`, and it watches
+// files. The Rust host sends one JSON request on each line of stdin, and reads the answers and
+// the events on stdout.
+import { spawn } from "node:child_process";
+import { closeSync, openSync, readSync, writeSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { ReadStream } from "node:tty";
+import { parseArgs } from "../../src/core/args.ts";
+import { changeComments, commentsDir, readComments } from "../../src/core/comments.ts";
+import { classifyLink, isOpenableUrl } from "../../src/core/links.ts";
+import { ORPHAN_SCRIPT, orphanProblem, rexOpenCommand } from "../../src/core/open-url.ts";
+import { loadDoc, renderStdinDoc } from "../../src/core/render.ts";
+import { scanDocs } from "../../src/core/scan.ts";
+import { searchDocs } from "../../src/core/search.ts";
+import { type StdinDoc, StdinStore, docPathFor, isStdinKey } from "../../src/core/stdin.ts";
+import { toggleTask } from "../../src/core/task.ts";
+import { terminalTitle } from "../../src/core/terminal-title.ts";
+import { CommentsWatcher, DocWatchers, FolderWatchers } from "../../src/main/watcher.ts";
+import type { CommentChange, OpenResult, ScanResult } from "../../src/shared/types.ts";
+
+const NO_STDIN_COMMENTS = "no comments on piped documents";
+
+function send(message: unknown): void {
+  process.stdout.write(`${JSON.stringify(message)}\n`);
+}
+
+const emit = (event: string, ...args: unknown[]) => send({ event, args });
+
+const parsed = parseArgs(process.argv.slice(2), process.cwd(), process.env);
+if ("error" in parsed) {
+  process.stderr.write(`${parsed.error}\n`);
+  process.exit(2);
+}
+const start = parsed.start;
+
+const scans = new Map<string, Promise<ScanResult>>();
+const stdin = new StdinStore();
+const docs = new DocWatchers((path) => emit("changed", path));
+const folders = new FolderWatchers((root) => emit("folder-changed", root));
+const comments = new CommentsWatcher(commentsDir(), () => emit("comments-changed"));
+
+function scan(dir: string, fresh = false): Promise<ScanResult> {
+  if (fresh) scans.delete(dir);
+  let pending = scans.get(dir);
+  if (!pending) {
+    pending = scanDocs(dir);
+    scans.set(dir, pending);
+  }
+  return pending;
+}
+
+/** Opens a web link with `rex open`, as `src/main/open-url.ts` does. There is no Electron here. */
+function openExternal(url: string): Promise<OpenResult> {
+  const command = rexOpenCommand(url, process.env);
+  if (!command) return Promise.resolve({ opened: false, problem: "no opener in the spike" });
+  return new Promise((done) => {
+    const child = spawn("/bin/sh", ["-c", ORPHAN_SCRIPT, "sh", ...command], {
+      cwd: "/",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    let output = "";
+    child.stdout.on("data", (data) => (output = (output + data).slice(-4000)));
+    child.on("error", (error) => done({ opened: false, problem: error.message }));
+    child.stdout.on("close", () => {
+      const problem = orphanProblem(output);
+      done(problem === null ? { opened: true } : { opened: false, problem });
+    });
+  });
+}
+
+/**
+ * Asks the terminal for its colors (OSC 10, 11, and 4), as pixel does for `window.pixel.theme()`.
+ * The host calls this before tgk takes the terminal.
+ */
+function queryTheme(): { foreground: number[]; background: number[]; ansi: (number[] | null)[] } | null {
+  let fd: number;
+  try {
+    fd = openSync("/dev/tty", "r+");
+  } catch {
+    return null;
+  }
+  const tty = new ReadStream(fd);
+  tty.setRawMode(true);
+  let text = "";
+  try {
+    const palette = Array.from({ length: 8 }, (_, i) => `\x1b]4;${i};?\x1b\\`).join("");
+    // The device attributes answer comes last, also from a terminal that ignores the colors.
+    writeSync(fd, `\x1b]10;?\x1b\\\x1b]11;?\x1b\\${palette}\x1b[c`);
+    const buffer = Buffer.alloc(4096);
+    const until = Date.now() + 1000;
+    while (!/\x1b\[\?[\d;]*c/.test(text) && Date.now() < until) {
+      try {
+        text += buffer.toString("latin1", 0, readSync(fd, buffer));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EAGAIN") break;
+      }
+    }
+  } finally {
+    tty.setRawMode(false);
+    tty.destroy();
+    try {
+      closeSync(fd);
+    } catch {
+      // The stream closed it.
+    }
+  }
+  const color = (prefix: string): number[] | null => {
+    const match = new RegExp(`\\]${prefix};rgba?:([0-9a-f]+)/([0-9a-f]+)/([0-9a-f]+)`, "i").exec(text);
+    return match ? match.slice(1, 4).map((part) => parseInt(part.slice(0, 2), 16)) : null;
+  };
+  const foreground = color("10");
+  const background = color("11");
+  if (!foreground || !background) return null;
+  return { foreground, background, ansi: Array.from({ length: 8 }, (_, i) => color(`4;${i}`)) };
+}
+
+const methods: Record<string, (...args: never[]) => unknown> = {
+  theme: () => queryTheme(),
+  title: (pageTitle: string) => terminalTitle(pageTitle),
+  start: () => start,
+  scan: (dir: string) => scan(dir, true),
+  search: async (dir: string, query: string) => searchDocs((await scan(dir)).docs, query),
+  render: (path: string) => {
+    if (!isStdinKey(path)) return loadDoc(path);
+    const doc = stdin.get(path);
+    return doc ? renderStdinDoc(path, doc) : { missing: true, path };
+  },
+  classifyLink: (href: string, docPath: string) => {
+    const doc = isStdinKey(docPath) ? stdin.get(docPath) : null;
+    return classifyLink(href, doc ? docPathFor(doc) : docPath);
+  },
+  openExternal: (url: string) => (isOpenableUrl(url) ? openExternal(url) : { opened: false }),
+  putStdin: (key: string, doc: StdinDoc) => {
+    const known = stdin.has(key);
+    if (stdin.put(key, doc) && known) emit("changed", key);
+  },
+  toggleTask: (path: string, stamp: string, offset: number, checked: boolean) =>
+    toggleTask(path, stamp, offset, checked),
+  comments: (path: string) =>
+    isStdinKey(path) ? { problem: NO_STDIN_COMMENTS } : readComments(path),
+  changeComments: (path: string, change: CommentChange) =>
+    isStdinKey(path)
+      ? { ok: false, reason: "failed", problem: NO_STDIN_COMMENTS }
+      : changeComments(path, change),
+  forgetStdin: (keys: string[]) => {
+    for (const key of keys) stdin.forget(key);
+  },
+  watch: (paths: string[]) => docs.set(paths.filter((path) => !isStdinKey(path))),
+  watchFolders: (roots: string[]) => folders.set(roots),
+  reveal: (path: string) => {
+    spawn("open", ["-R", path], { stdio: "ignore", detached: true }).unref();
+  },
+};
+
+interface Request {
+  id?: number;
+  method: string;
+  args?: unknown[];
+}
+
+async function handle(request: Request): Promise<void> {
+  const method = methods[request.method];
+  try {
+    if (!method) throw new Error(`no method ${request.method}`);
+    const result = await method(...((request.args ?? []) as never[]));
+    if (request.id !== undefined) send({ id: request.id, result: result ?? null });
+  } catch (error) {
+    if (request.id !== undefined) send({ id: request.id, error: String(error) });
+    else process.stderr.write(`${request.method}: ${String(error)}\n`);
+  }
+}
+
+const lines = createInterface({ input: process.stdin });
+lines.on("line", (line) => {
+  if (line.trim()) void handle(JSON.parse(line) as Request);
+});
+lines.on("close", () => {
+  docs.close();
+  folders.close();
+  comments.close();
+  process.exit(0);
+});
