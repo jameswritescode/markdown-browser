@@ -95,7 +95,8 @@ function queryTheme(): {
     writeSync(fd, `\x1b]10;?\x1b\\\x1b]11;?\x1b\\${palette}\x1b[c`);
     const buffer = Buffer.alloc(4096);
     const until = Date.now() + 1000;
-    while (!/\x1b\[\?[\d;]*c/.test(text) && Date.now() < until) {
+    const attributes = new RegExp(String.raw`\u001b\[\?[\d;]*c`);
+    while (!attributes.test(text) && Date.now() < until) {
       try {
         text += buffer.toString("latin1", 0, readSync(fd, buffer));
       } catch (error) {
