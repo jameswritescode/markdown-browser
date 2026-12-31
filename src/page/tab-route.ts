@@ -1,6 +1,5 @@
+import type { OpenMode } from "../shared/remote.ts";
 import { isTitledStdinKey } from "../shared/stdin-key.ts";
-
-export type OpenMode = "tab" | "replace";
 
 /** A tab as routing sees it. */
 export interface TabSummary {

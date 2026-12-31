@@ -75,39 +75,6 @@ export interface StartOptions {
   snapshot?: PaneSnapshot;
 }
 
-export type Direction = "right" | "left" | "down" | "up";
-
-/** How pixel sends frames to the terminal: shared memory, a file, or in the escape codes. */
-export type Frames = "shared" | "file" | "inline";
-
-/** What pixel sends for a new frame: the whole frame, the changed parts, or a kitty animation frame. */
-export type Present = "full" | "patched" | "animation";
-
-/** How pixel draws. Null leaves the choice to pixel. */
-export interface Render {
-  fps: number | null;
-  frames: Frames | null;
-  present: Present | null;
-}
-
-export interface Launch {
-  start: StartOptions;
-  split: Direction | null;
-  size: number | null;
-  fresh: boolean;
-  /** Show the file in the reused pane's current tab, not a new tab. */
-  replace: boolean;
-  /** Read markdown from stdin (`-`). */
-  stdin: boolean;
-  /** The stdin document's title, from `--title`. */
-  title: string | null;
-  /** A file or folder was named. A plain pipe then is not read. */
-  pathGiven: boolean;
-  render: Render;
-  /** The id of the saved tabs to start from (`--resume`), when the terminal starts mdb again. */
-  resume: string | null;
-}
-
 export interface StdinDoc {
   text: string;
   title: string | null;
@@ -234,36 +201,3 @@ export type CommentResult =
       /** The thread as it is now, when `reason` is "stale". */
       thread?: CommentThread;
     };
-
-export interface MdbBridge {
-  start(): Promise<StartOptions>;
-  scan(root: string): Promise<ScanResult>;
-  search(root: string, query: string): Promise<SearchHit[]>;
-  render(path: string): Promise<RenderedDoc | MissingDoc>;
-  classifyLink(href: string, docPath: string): Promise<LinkTarget>;
-  /** Stores a stdin document in the main process. A known key re-renders as a change. */
-  putStdin(key: string, doc: StdinDoc): Promise<void>;
-  forgetStdin(keys: string[]): void;
-  watch(paths: string[]): void;
-  onChanged(cb: (path: string) => void): () => void;
-  /** Watches these folders for markdown files that appear or go away. */
-  watchFolders(roots: string[]): void;
-  onFolderChanged(cb: (root: string) => void): () => void;
-  /** Opens a web link out of mdb. */
-  openExternal(url: string): Promise<OpenResult>;
-  /**
-   * Ticks (`checked`) or clears the task box at `offset` in the file. `stamp` and `offset` come
-   * from the `RenderedDoc` of the file.
-   */
-  toggleTask(path: string, stamp: string, offset: number, checked: boolean): Promise<ToggleResult>;
-  comments(path: string): Promise<CommentDoc | { problem: string }>;
-  changeComments(path: string, change: CommentChange): Promise<CommentResult>;
-  /** A comment of a document changed. The page reads the comments of its documents again. */
-  onCommentsChanged(cb: () => void): () => void;
-  /** The user clicked Comment in the right-click menu. */
-  onCommentRequest(cb: () => void): () => void;
-  reveal(path: string): void;
-  copy(text: string): void;
-  ready(): void;
-  quit(): void;
-}

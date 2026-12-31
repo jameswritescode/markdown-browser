@@ -1,25 +1,11 @@
+import type { OpenReply, OpenRequest } from "../shared/remote.ts";
 import { isStdinKey } from "../shared/stdin-key.ts";
 import type { PaneSnapshot, StartOptions } from "../shared/types.ts";
 import { el } from "./dom.ts";
 import { stepMatch } from "./find.ts";
 import { createTab, type Tab } from "./tab.ts";
 import { pageTitle, tabLabels } from "./tab-labels.ts";
-import { type OpenMode, routeOpen } from "./tab-route.ts";
-
-export interface RemoteOpen {
-  /** A file, a stdin key, or null for the file list of `root`. */
-  path: string | null;
-  root: string;
-  heading: string | null;
-  mode: OpenMode;
-  /** The text of a stdin document. `path` is then its key. */
-  content?: { key: string; text: string; title: string | null; sentAt?: number };
-  /** The wait token of this mdb, when the open is the document it waits for. */
-  token?: string;
-}
-
-export type OpenResult = "tab" | "switched" | "replaced" | "updated";
-type Opened = { heading: boolean | null; result: OpenResult };
+import { routeOpen } from "./tab-route.ts";
 
 const WAIT_FOR_OPEN_MS = 20_000;
 const TAB_HINTS = " · ctrl+t new tab · ctrl+w close";
@@ -174,7 +160,7 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
     else void tab.showFinder();
   };
 
-  const openNow = async (request: RemoteOpen): Promise<Opened> => {
+  const openNow = async (request: OpenRequest): Promise<OpenReply> => {
     const claim = waiting !== null && !!request.token && request.token === start.waitToken;
     try {
       return await place(request, claim);
@@ -183,7 +169,7 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
     }
   };
 
-  const place = async (request: RemoteOpen, claim: boolean): Promise<Opened> => {
+  const place = async (request: OpenRequest, claim: boolean): Promise<OpenReply> => {
     const { path, root, heading, content } = request;
     if (content)
       await window.mdb.putStdin(content.key, {
@@ -288,7 +274,7 @@ export function mountTabs(host: HTMLElement, start: StartOptions) {
       else if (start.waitToken) waitIn(first);
       else await first.showFinder();
     },
-    open(request: RemoteOpen): Promise<Opened> {
+    open(request: OpenRequest): Promise<OpenReply> {
       const next = queue.then(() => openNow(request));
       queue = next.catch(() => {});
       return next;

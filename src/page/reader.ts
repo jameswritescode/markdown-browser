@@ -1,5 +1,5 @@
 import { type DiagramModel, mount, parse } from "pele";
-import { findHeading } from "../core/heading.ts";
+import { findHeading } from "../shared/heading.ts";
 import type { HistorySnapshot, OutlineItem, RenderedDoc, ToggleResult } from "../shared/types.ts";
 import { type CommentCounts, mountComments } from "./comments.ts";
 import { addCopyButtons } from "./copy-code.ts";

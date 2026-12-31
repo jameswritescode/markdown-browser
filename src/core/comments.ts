@@ -110,8 +110,6 @@ export function listComments(env: NodeJS.ProcessEnv = process.env): {
   return { docs, problems };
 }
 
-export { isNew, waitsForAgent } from "./comments-state.ts";
-
 // The changes of this process wait in one line, so that a later change is never made first.
 let last: Promise<unknown> = Promise.resolve();
 

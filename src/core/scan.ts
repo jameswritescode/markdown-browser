@@ -4,10 +4,8 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 import ignore, { type Ignore } from "ignore";
 import type { DocEntry, ScanResult } from "../shared/types.ts";
+import { SCAN_LIMIT } from "../shared/scan-limit.ts";
 import { splitFrontmatter } from "./frontmatter.ts";
-import { SCAN_LIMIT } from "./scan-limit.ts";
-
-export { SCAN_LIMIT };
 
 const MARKDOWN_EXTENSIONS = new Set([".md", ".markdown", ".mdx"]);
 const TITLE_READ_BYTES = 64 * 1024;

@@ -87,6 +87,29 @@ test("records of dead processes and unreadable records are removed", () => {
   expect(existsSync(join(dir, "bad.json"))).toBe(false);
 });
 
+test("a record of an older or a newer mdb is listed, and a record that is not one is not", () => {
+  const dir = instancesDir(env);
+  mkdirSync(dir, { recursive: true });
+  const record = { pid: process.pid, socket: "/s/1.sock", tab: null, token: null, startedAt: 2 };
+  writeFileSync(join(dir, "old.json"), JSON.stringify(record));
+  writeFileSync(
+    join(dir, "new.json"),
+    JSON.stringify({ ...record, tty: "/dev/ttys001", protocol: 9, startedAt: 3, later: true }),
+  );
+  // These name a live process, so they stay: a different mdb can read them.
+  writeFileSync(join(dir, "no-socket.json"), JSON.stringify({ ...record, socket: undefined }));
+  writeFileSync(join(dir, "bad-tab.json"), JSON.stringify({ ...record, tab: 7 }));
+  writeFileSync(join(dir, "list.json"), JSON.stringify([record]));
+  expect(listInstances(env)).toEqual([
+    { ...record, tty: "/dev/ttys001", protocol: 9, startedAt: 3, later: true },
+    record,
+  ]);
+  expect(existsSync(join(dir, "no-socket.json"))).toBe(true);
+  expect(existsSync(join(dir, "bad-tab.json"))).toBe(true);
+  // This one names no process.
+  expect(existsSync(join(dir, "list.json"))).toBe(false);
+});
+
 test("a kind of record is read by its suffix, and records of dead processes are removed", () => {
   const dir = instancesDir(env);
   registerInstance({ tab: null, token: null }, env);
@@ -94,7 +117,11 @@ test("a kind of record is read by its suffix, and records of dead processes are 
   writeFileSync(join(dir, "999999.other"), JSON.stringify({ pid: 999999 }));
   writeFileSync(join(dir, "bad.other"), "{");
   const removed: unknown[] = [];
-  expect(readRecords(env, ".other", (info) => removed.push(info))).toEqual([{ pid: process.pid }]);
+  const hasPid = (value: unknown): value is { pid: number } =>
+    typeof (value as { pid?: unknown } | null)?.pid === "number";
+  expect(readRecords(env, ".other", hasPid, (info) => removed.push(info))).toEqual([
+    { pid: process.pid },
+  ]);
   expect(removed).toHaveLength(2);
   expect(removed).toContainEqual({ pid: 999999 });
   expect(removed).toContainEqual(null);
@@ -212,6 +239,59 @@ test("only the first message on a connection is handled", async () => {
   });
   expect(reply).toBe('{"ok":true,"calls":1}\n');
   expect(calls).toBe(1);
+  server.close();
+});
+
+test("a message that is not a control message gets an error, and the handler does not get it", async () => {
+  const socket = join(state, "c.sock");
+  let calls = 0;
+  const server = await serveControl(socket, async () => {
+    calls++;
+    return { ok: true };
+  });
+  const { createConnection } = await import("node:net");
+  const answer = (line: string) =>
+    new Promise<unknown>((done) => {
+      let text = "";
+      const connection = createConnection(socket, () => connection.write(`${line}\n`));
+      connection.on("data", (chunk) => (text += chunk));
+      connection.on("end", () => done(JSON.parse(text)));
+    });
+  expect(await answer('{"cmd":"close"}')).toEqual({ error: "unknown command close" });
+  expect(await answer('{"cmd":"open","path":7,"heading":null}')).toEqual({
+    error: "mdb got a message that it cannot read",
+  });
+  expect(await answer("7")).toEqual({ error: "mdb got a message that it cannot read" });
+  expect(await answer("{")).toEqual({ error: expect.any(String) });
+  expect(calls).toBe(0);
+  // A newer mdb can add a field.
+  expect(await answer('{"cmd":"open","path":"/a.md","heading":null,"later":1}')).toEqual({
+    ok: true,
+  });
+  expect(calls).toBe(1);
+  server.close();
+});
+
+test("a reply that is not a reply rejects", async () => {
+  const socket = join(state, "c.sock");
+  const { createServer } = await import("node:net");
+  let reply = "";
+  const server = createServer((connection) => {
+    connection.on("data", () => connection.end(`${reply}\n`));
+  });
+  await new Promise<void>((done) => server.listen(socket, done));
+  const message = { cmd: "open", path: "/a.md", root: "/", heading: null, mode: "tab" } as const;
+  for (reply of ["{", "[]", '{"ok":false}', '{"error":7}'])
+    await expect(sendControl(socket, message)).rejects.toThrow(
+      "mdb sent a reply that mdb cannot read",
+    );
+  reply = '{"ok":true,"heading":null,"result":"tab","later":1}';
+  expect(await sendControl(socket, message)).toEqual({
+    ok: true,
+    heading: null,
+    result: "tab",
+    later: 1,
+  });
   server.close();
 });
 

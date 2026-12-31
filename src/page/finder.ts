@@ -1,5 +1,5 @@
-import { filterDocs } from "../core/filter.ts";
-import { SCAN_LIMIT_LABEL } from "./limits.ts";
+import { filterDocs } from "../shared/filter.ts";
+import { SCAN_LIMIT } from "../shared/scan-limit.ts";
 import type { DocEntry, ScanResult, SearchHit } from "../shared/types.ts";
 import { el, highlighted } from "./dom.ts";
 import { relativeTime } from "./time.ts";
@@ -105,7 +105,7 @@ export function mountFinder(host: HTMLElement, opts: FinderOptions) {
     empty.hidden = !empty.textContent;
     list.hidden = rows.length === 0;
     const total = scan.truncated
-      ? `showing first ${SCAN_LIMIT_LABEL} docs`
+      ? `showing first ${SCAN_LIMIT.toLocaleString("en-US")} docs`
       : `${scan.docs.length} docs`;
     count.textContent =
       mode === "search"

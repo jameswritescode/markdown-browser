@@ -13,8 +13,8 @@ import {
   wantsSkill,
   wantsVersion,
 } from "../src/cli/launch.ts";
+import type { Launch } from "../src/core/args.ts";
 import type { InstanceInfo } from "../src/core/registry.ts";
-import type { Launch } from "../src/shared/types.ts";
 
 beforeAll(() => {
   vi.stubEnv("XDG_STATE_HOME", undefined);

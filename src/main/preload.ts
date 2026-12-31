@@ -1,62 +1,60 @@
 import { contextBridge, ipcRenderer } from "@zenbu-labs/pixel/electron";
-import type { MdbBridge } from "../shared/types.ts";
+import {
+  INVOKE,
+  type Invoke,
+  type MdbBridge,
+  PUSH,
+  type Push,
+  type PushArgs,
+  SEND,
+  type Send,
+} from "../shared/bridge.ts";
 
-// One IPC listener for all readers: each tab has a reader, and Node warns past ten listeners.
-const changeListeners = new Set<(path: string) => void>();
-ipcRenderer.on("mdb:changed", (_event: unknown, path: string) => {
-  for (const listener of changeListeners) listener(path);
-});
+const invoke =
+  <K extends Invoke>(name: K) =>
+  (...args: Parameters<MdbBridge[K]>) =>
+    ipcRenderer.invoke(INVOKE[name], ...args) as ReturnType<MdbBridge[K]>;
 
-const folderListeners = new Set<(root: string) => void>();
-ipcRenderer.on("mdb:folder-changed", (_event: unknown, root: string) => {
-  for (const listener of folderListeners) listener(root);
-});
+const send =
+  <K extends Send>(name: K) =>
+  (...args: Parameters<MdbBridge[K]>): void =>
+    ipcRenderer.send(SEND[name], ...args);
 
-const commentListeners = new Set<() => void>();
-ipcRenderer.on("mdb:comments-changed", () => {
-  for (const listener of commentListeners) listener();
-});
-
-const commentRequestListeners = new Set<() => void>();
-ipcRenderer.on("mdb:comment-request", () => {
-  for (const listener of commentRequestListeners) listener();
-});
+// One IPC listener for each event: each tab has a reader, and Node warns past ten listeners.
+function subscribe<K extends Push>(name: K) {
+  type Listener = (...args: PushArgs<K>) => void;
+  const listeners = new Set<Listener>();
+  ipcRenderer.on(PUSH[name], (_event: unknown, ...args: unknown[]) => {
+    for (const listener of listeners) listener(...(args as PushArgs<K>));
+  });
+  return (listener: Listener) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  };
+}
 
 const bridge: MdbBridge = {
-  start: () => ipcRenderer.invoke("mdb:start"),
-  scan: (root) => ipcRenderer.invoke("mdb:scan", root),
-  search: (root, query) => ipcRenderer.invoke("mdb:search", root, query),
-  render: (path) => ipcRenderer.invoke("mdb:render", path),
-  classifyLink: (href, docPath) => ipcRenderer.invoke("mdb:classify", href, docPath),
-  putStdin: (key, doc) => ipcRenderer.invoke("mdb:put-stdin", key, doc),
-  forgetStdin: (keys) => ipcRenderer.send("mdb:forget-stdin", keys),
-  watch: (paths) => ipcRenderer.send("mdb:watch", paths),
-  watchFolders: (roots) => ipcRenderer.send("mdb:watch-folders", roots),
-  onFolderChanged: (cb) => {
-    folderListeners.add(cb);
-    return () => folderListeners.delete(cb);
-  },
-  onChanged: (cb) => {
-    changeListeners.add(cb);
-    return () => changeListeners.delete(cb);
-  },
-  openExternal: (url) => ipcRenderer.invoke("mdb:open-external", url),
-  toggleTask: (path, stamp, offset, checked) =>
-    ipcRenderer.invoke("mdb:toggle-task", path, stamp, offset, checked),
-  comments: (path) => ipcRenderer.invoke("mdb:comments", path),
-  changeComments: (path, change) => ipcRenderer.invoke("mdb:change-comments", path, change),
-  onCommentsChanged: (cb) => {
-    commentListeners.add(cb);
-    return () => commentListeners.delete(cb);
-  },
-  onCommentRequest: (cb) => {
-    commentRequestListeners.add(cb);
-    return () => commentRequestListeners.delete(cb);
-  },
-  reveal: (path) => ipcRenderer.send("mdb:reveal", path),
-  copy: (text) => ipcRenderer.send("mdb:copy", text),
-  ready: () => ipcRenderer.send("mdb:ready"),
-  quit: () => ipcRenderer.send("mdb:quit"),
+  start: invoke("start"),
+  scan: invoke("scan"),
+  search: invoke("search"),
+  render: invoke("render"),
+  classifyLink: invoke("classifyLink"),
+  putStdin: invoke("putStdin"),
+  forgetStdin: send("forgetStdin"),
+  watch: send("watch"),
+  onChanged: subscribe("onChanged"),
+  watchFolders: send("watchFolders"),
+  onFolderChanged: subscribe("onFolderChanged"),
+  openExternal: invoke("openExternal"),
+  toggleTask: invoke("toggleTask"),
+  comments: invoke("comments"),
+  changeComments: invoke("changeComments"),
+  onCommentsChanged: subscribe("onCommentsChanged"),
+  onCommentRequest: subscribe("onCommentRequest"),
+  reveal: send("reveal"),
+  copy: send("copy"),
+  ready: send("ready"),
+  quit: send("quit"),
 };
 
 contextBridge.exposeInMainWorld("mdb", bridge);

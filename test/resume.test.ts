@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import type { Launch } from "../src/core/args.ts";
 import {
   expireResumes,
   loadResume,
@@ -23,7 +24,7 @@ import {
   takeResumeToken,
   validResumeId,
 } from "../src/core/resume.ts";
-import type { Launch, PaneSnapshot } from "../src/shared/types.ts";
+import type { PaneSnapshot } from "../src/shared/types.ts";
 
 // The examples of the specification, revision 0.6.
 const TOKEN = "dummy-token-replace-me";
@@ -153,7 +154,19 @@ test("a missing or bad file loads as nothing", () => {
   expect(bad({ version: 1, ...state, start: { root: 7 } })).toBeNull();
   expect(bad({ version: 1, ...state, render: null })).toBeNull();
   expect(bad({ version: 1, ...state, snapshot: { version: 2, active: 0, tabs: [] } })).toBeNull();
+  expect(
+    bad({ version: 1, ...state, snapshot: { ...snapshot, tabs: [{ root: "/d" }] } }),
+  ).toBeNull();
+  expect(
+    bad({ version: 1, ...state, render: { fps: "30", frames: null, present: null } }),
+  ).toBeNull();
+  expect(
+    bad({ version: 1, ...state, render: { fps: 30, frames: "tape", present: null } }),
+  ).toBeNull();
+  expect(bad([])).toBeNull();
   expect(bad({ version: 1, ...state })).toEqual(state);
+  // A newer mdb can add a field.
+  expect(bad({ version: 1, ...state, later: 1 })).toEqual(state);
 });
 
 test("an id cannot name a file out of the folder", () => {

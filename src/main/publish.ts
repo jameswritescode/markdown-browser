@@ -3,6 +3,7 @@ import { openRequest, serveControl } from "../core/control.ts";
 import { instanceSocket, registerInstance } from "../core/registry.ts";
 import type { StartOptions } from "../shared/types.ts";
 import type { Pane } from "./pane.tsx";
+import { remote } from "./remote.ts";
 
 /**
  * Lets an `mdb` command find the pane: serves its control socket, and writes its record. Call it
@@ -14,14 +15,9 @@ export function publishPane(pane: Pane, start: StartOptions, id = String(process
   let withdraw: (() => void) | null = null;
   let withdrawn = false;
   serveControl(instanceSocket(process.env, id), async (message) => {
-    if (message.cmd !== "open") return { error: `unknown command ${String(message.cmd)}` };
     const contents = pane.contents();
-    if (!contents) return { error: "mdb has no page" };
-    const request = openRequest(message);
-    const result = (await contents.executeJavaScript(
-      `window.mdbRemote.open(${JSON.stringify(request)})`,
-    )) as { heading: boolean | null; result: string };
-    return { ok: true, ...result };
+    const opened = contents && (await remote(contents).open(openRequest(message)));
+    return opened ? { ok: true, ...opened } : { error: "mdb has no page" };
   }).then(
     (listening) => {
       server = listening;

@@ -14,7 +14,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import type { Launch, PaneSnapshot, Render, StartOptions } from "../shared/types.ts";
+import { isObject, isPaneSnapshot, isString } from "../shared/guards.ts";
+import type { PaneSnapshot, StartOptions } from "../shared/types.ts";
+import { isRender, type Launch, type Render } from "./args.ts";
 import { instancesDir } from "./registry.ts";
 
 /** The terminal gives its token in this variable. Only a program that has it can report. */
@@ -131,11 +133,12 @@ export function loadResume(id: string, env = process.env): ResumeState | null {
   if (!validResumeId(id)) return null;
   const file = resumeFile(id, env);
   try {
-    const { version, start, render, snapshot } = JSON.parse(readFileSync(file, "utf8")) as {
-      version?: number;
-    } & Partial<ResumeState>;
-    if (version !== 1 || typeof start?.root !== "string" || !render) return null;
-    if (snapshot && (snapshot.version !== 1 || !Array.isArray(snapshot.tabs))) return null;
+    const state: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (!isObject(state) || state.version !== 1) return null;
+    const { start, render } = state;
+    if (!isObject(start) || !isString(start.root) || !isRender(render)) return null;
+    const snapshot = isPaneSnapshot(state.snapshot) ? state.snapshot : null;
+    if (state.snapshot && !snapshot) return null;
     // A state that is in use does not become old.
     const now = new Date();
     utimesSync(file, now, now);
@@ -143,9 +146,9 @@ export function loadResume(id: string, env = process.env): ResumeState | null {
     return {
       start: {
         root,
-        openPath: typeof openPath === "string" ? openPath : null,
+        openPath: isString(openPath) ? openPath : null,
         background: background === "solid" ? "solid" : "transparent",
-        heading: typeof heading === "string" ? heading : null,
+        heading: isString(heading) ? heading : null,
       },
       render,
       ...(snapshot && { snapshot }),

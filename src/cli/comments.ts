@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
-import { placeAnchor } from "../core/anchor.ts";
-import { changeComments, listComments, realDocPath, waitsForAgent } from "../core/comments.ts";
+import { changeComments, listComments, realDocPath } from "../core/comments.ts";
 import { type SourceText, sourceText } from "../core/source-text.ts";
+import { placeAnchor } from "../shared/anchor.ts";
+import { waitsForAgent } from "../shared/comments-state.ts";
 import type { CommentDoc, CommentMessage, CommentThread } from "../shared/types.ts";
 import { readStdin } from "./stdin.ts";
 import { USAGE } from "./usage.ts";

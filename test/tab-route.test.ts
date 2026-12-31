@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { type OpenMode, routeOpen, type TabSummary } from "../src/page/tab-route.ts";
+import { routeOpen, type TabSummary } from "../src/page/tab-route.ts";
+import type { OpenMode } from "../src/shared/remote.ts";
 
 const doc = (path: string, paths: string[] = [path]): TabSummary => ({ path, root: "/", paths });
 const finder = (root = "/"): TabSummary => ({ path: null, root, paths: [] });

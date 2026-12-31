@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { isNumber, isObject, isString, orMissing, orNull } from "../shared/guards.ts";
 
 /**
  * What the control socket understands. 2: folders (`path: null`) and stdin documents.
@@ -30,6 +31,19 @@ export interface InstanceInfo {
   token: string | null;
   protocol?: number;
   startedAt: number;
+}
+
+function isInstance(value: unknown): value is InstanceInfo {
+  return (
+    isObject(value) &&
+    isNumber(value.pid) &&
+    isString(value.socket) &&
+    orNull(isString)(value.tab) &&
+    orMissing(isString)(value.tty) &&
+    orNull(isString)(value.token) &&
+    orMissing(isNumber)(value.protocol) &&
+    isNumber(value.startedAt)
+  );
 }
 
 /** The folder where mdb keeps its state. */
@@ -99,7 +113,7 @@ export function alive(pid: number): boolean {
 }
 
 export function listInstances(env: NodeJS.ProcessEnv = process.env): InstanceInfo[] {
-  return readRecords<InstanceInfo>(env, ".json", (info) => {
+  return readRecords(env, ".json", isInstance, (info) => {
     // A pane keeps its id when it moves to a new daemon. The new daemon can already listen on the
     // socket of the dead record: its socket is newer than the dead record.
     if (info?.socket) removeIfOlder(info.socket, info.startedAt);
@@ -138,12 +152,13 @@ export function removeRecord(file: string, seen: { pid: number } | null): boolea
   } catch {
     return false;
   }
-  let now: { pid?: unknown } | null = null;
+  let pid: unknown;
   try {
-    now = JSON.parse(readFileSync(aside, "utf8")) as { pid?: unknown };
+    const now: unknown = JSON.parse(readFileSync(aside, "utf8"));
+    if (isObject(now)) pid = now.pid;
   } catch {}
   // A record that the reader could not read can have been half written by a live process.
-  const kept = seen ? now?.pid !== seen.pid : typeof now?.pid === "number" && alive(now.pid);
+  const kept = seen ? pid !== seen.pid : isNumber(pid) && alive(pid);
   if (kept) {
     try {
       linkSync(aside, file);
@@ -156,12 +171,14 @@ export function removeRecord(file: string, seen: { pid: number } | null): boolea
 }
 
 /**
- * The records in the instance folder whose names end in `suffix`. Removes the records of dead
- * processes and unreadable records, and gives each one to `removed` (null when unreadable).
+ * The records in the instance folder whose names end in `suffix`, and that `valid` takes. Removes
+ * the records of dead processes and unreadable records, and gives each one to `removed` (null
+ * when unreadable). A record that `valid` does not take is unreadable.
  */
 export function readRecords<T extends { pid: number }>(
   env: NodeJS.ProcessEnv,
   suffix: string,
+  valid: (value: unknown) => value is T,
   removed: (info: T | null) => void = () => {},
 ): T[] {
   const dir = instancesDir(env);
@@ -176,9 +193,10 @@ export function readRecords<T extends { pid: number }>(
     const file = join(dir, name);
     let info: T | null = null;
     try {
-      info = JSON.parse(readFileSync(file, "utf8")) as T;
+      const value: unknown = JSON.parse(readFileSync(file, "utf8"));
+      if (valid(value)) info = value;
     } catch {}
-    if (info && typeof info.pid === "number" && alive(info.pid)) found.push(info);
+    if (info && alive(info.pid)) found.push(info);
     else if (removeRecord(file, info)) removed(info);
   }
   return found;

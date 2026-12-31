@@ -1,5 +1,5 @@
 import type { Terminal } from "@zenbu-labs/pixel/terminal";
-import type { Render } from "../shared/types.ts";
+import type { Render } from "../core/args.ts";
 import type { Host } from "./host.ts";
 import { type Cell, queryCell, resized } from "./pane-size.ts";
 

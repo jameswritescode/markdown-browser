@@ -15,11 +15,12 @@ import { terminalTitle } from "../core/terminal-title.ts";
 import type { StartOptions } from "../shared/types.ts";
 import { ContextMenu, type MenuItem } from "./context-menu.tsx";
 import { devtoolsOn } from "./devtools.ts";
-import { attachIpc } from "./ipc.ts";
+import { attachIpc, push } from "./ipc.ts";
 import { lockNavigation, resetZoomOnLoad } from "./navigation.ts";
 import { oncePerValue } from "./once-per-value.ts";
 import { openUrl } from "./open-url.ts";
 import { cellDisplayScale, displayZoom, paneAction } from "./pane-keys.ts";
+import { remote } from "./remote.ts";
 
 const PAGE_URL = pathToFileURL(join(__dirname, "..", "page", "index.html")).href;
 const PRELOAD = join(__dirname, "preload.js");
@@ -99,9 +100,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
   }
 
   async function copySelection(): Promise<void> {
-    const text = (await view?.webContents.executeJavaScript("getSelection().toString()")) as
-      | string
-      | undefined;
+    const text = view && (await remote(view.webContents).selection());
     if (text) root.setClipboard(text);
   }
 
@@ -204,7 +203,7 @@ export function openPane(options: StartOptions, config: PaneOptions = {}): Pane 
             theme={theme}
             onAction={(id) => {
               if (id === "copy") root.setClipboard(menu.selectionText);
-              if (id === "comment") view?.webContents.send("mdb:comment-request");
+              if (id === "comment" && view) push(view.webContents, "onCommentRequest");
               if (id === "copy-link") root.setClipboard(menu.linkURL);
               setMenu(null);
             }}

@@ -3,8 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { type OpenMessage, sendControl, serveControl } from "../src/core/control.ts";
+import { sendControl, serveControl } from "../src/core/control.ts";
 import { queueDocuments } from "../src/core/queue.ts";
+import type { OpenMessage } from "../src/shared/control-messages.ts";
 
 let dir: string;
 const closers: (() => void)[] = [];

@@ -30,6 +30,16 @@ test("a wait is long only after 2 seconds, because a visible pane waits for a mo
   expect(longWait(info, 12_500)).toBe(true);
 });
 
+test("a waiting record that is not one is not listed", () => {
+  const dir = instancesDir(env);
+  mkdirSync(dir, { recursive: true });
+  const record = { pid: process.pid, tab: null, token: null, since: 5 };
+  writeFileSync(join(dir, "1.waiting"), JSON.stringify({ ...record, ready: true, later: 1 }));
+  writeFileSync(join(dir, "2.waiting"), JSON.stringify({ ...record, since: "now" }));
+  writeFileSync(join(dir, "3.waiting"), JSON.stringify({ ...record, socket: 4 }));
+  expect(listWaiting(env)).toEqual([{ ...record, ready: true, later: 1 }]);
+});
+
 test("waiting records of dead processes are removed", () => {
   const dir = instancesDir(env);
   markWaiting({ tab: null, token: null }, env).withdraw();

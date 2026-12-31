@@ -1,8 +1,10 @@
-import { type StdinContent, sendControl } from "../core/control.ts";
+import type { Launch } from "../core/args.ts";
+import { sendControl } from "../core/control.ts";
 import type { LostDocument, Queue } from "../core/queue.ts";
 import { instanceSocket, listInstances } from "../core/registry.ts";
 import { listWaiting, longWait, stillWaits, type WaitingInfo } from "../core/waiting.ts";
-import type { Launch } from "../shared/types.ts";
+import type { ControlOk, OpenMessage } from "../shared/control-messages.ts";
+import type { StdinContent } from "../shared/remote.ts";
 
 export const REGISTER_TIMEOUT_MS = 15_000;
 // The daemon shows a pane, and then loads its page while it shows the next panes.
@@ -18,13 +20,13 @@ export function openMessage(
   launch: Launch,
   content: StdinContent | null,
   token: string | null = null,
-) {
+): OpenMessage {
   return {
-    cmd: "open" as const,
+    cmd: "open",
     path: content ? content.key : launch.start.openPath,
     root: launch.start.root,
     heading: launch.start.heading,
-    mode: launch.replace ? ("replace" as const) : ("tab" as const),
+    mode: launch.replace ? "replace" : "tab",
     ...(content ? { content } : {}),
     ...(token ? { token } : {}),
   };
@@ -41,7 +43,7 @@ export async function sendWhenStarted(
   content: StdinContent,
   stopped: () => boolean,
   openedAt: (() => number | null) | null = null,
-): Promise<{ reply: Record<string, unknown> } | { problem: string } | null> {
+): Promise<{ reply: ControlOk } | { problem: string } | null> {
   const limit = openedAt ? DAEMON_REGISTER_MS : REGISTER_TIMEOUT_MS;
   let deadline = Date.now() + limit;
   let told = false;

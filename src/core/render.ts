@@ -9,7 +9,7 @@ import taskLists from "markdown-it-task-lists";
 import sanitizeHtml from "sanitize-html";
 import type { MissingDoc, OutlineItem, RenderedDoc } from "../shared/types.ts";
 import { type Frontmatter, splitFrontmatter } from "./frontmatter.ts";
-import { slugify } from "./heading.ts";
+import { slugify } from "../shared/heading.ts";
 import { safeDecode } from "./links.ts";
 import { titleOf } from "./scan.ts";
 import { stampOf } from "./stamp.ts";

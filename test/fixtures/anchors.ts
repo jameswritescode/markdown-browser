@@ -1,4 +1,4 @@
-import type { Placement } from "../../src/core/anchor.ts";
+import type { Placement } from "../../src/shared/anchor.ts";
 
 /** An edit to a document with a comment, for the CLI and the page: both must place it the same. */
 export interface AnchorCase {

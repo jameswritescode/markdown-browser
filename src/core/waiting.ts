@@ -1,5 +1,6 @@
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { isBoolean, isNumber, isObject, isString, orMissing, orNull } from "../shared/guards.ts";
 import { alive, instancesDir, readRecords, writeRecord } from "./registry.ts";
 
 /**
@@ -15,6 +16,18 @@ export interface WaitingInfo {
   socket?: string;
   /** The pane is ready, and mdb starts in it now. The record stays until mdb registers. */
   ready?: boolean;
+}
+
+function isWaiting(value: unknown): value is WaitingInfo {
+  return (
+    isObject(value) &&
+    isNumber(value.pid) &&
+    orNull(isString)(value.tab) &&
+    orNull(isString)(value.token) &&
+    isNumber(value.since) &&
+    orMissing(isString)(value.socket) &&
+    orMissing(isBoolean)(value.ready)
+  );
 }
 
 // Not ".json": an older mdb lists every ".json" file as an instance.
@@ -53,7 +66,7 @@ const QUEUE_SOCKET = /^(\d+)\.queue\.sock$/;
 
 export function listWaiting(env: NodeJS.ProcessEnv = process.env): WaitingInfo[] {
   // An mdb that stopped before its pane started leaves its queue socket.
-  const found = readRecords<WaitingInfo>(env, WAITING, (info) => {
+  const found = readRecords(env, WAITING, isWaiting, (info) => {
     if (info?.socket) rmSync(info.socket, { force: true });
   });
   // A record can go before its socket, for example when a reader cannot read it. The name of a

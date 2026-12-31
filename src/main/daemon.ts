@@ -1,22 +1,16 @@
 import type { Server, Socket } from "node:net";
 import { app, type WebContents } from "@zenbu-labs/pixel/electron";
 import { join } from "node:path";
-import {
-  buildStamp,
-  DAEMON_PROTOCOL,
-  type DaemonMessage,
-  listenDaemon,
-  type OpenPane,
-  onMessages,
-  send,
-  takesOver,
-} from "../core/daemon.ts";
+import { buildStamp, listenDaemon, onMessages, send, takesOver } from "../core/daemon.ts";
 import { releaseProfile } from "../core/profile.ts";
+import { DAEMON_PROTOCOL, type DaemonMessage, type OpenPane } from "../shared/daemon-messages.ts";
+import { isObject } from "../shared/guards.ts";
 import { isStdinKey } from "../shared/stdin-key.ts";
 import type { PaneSnapshot } from "../shared/types.ts";
 import { stdinDocs } from "./ipc.ts";
 import { openPane } from "./pane.tsx";
 import { publishPane } from "./publish.ts";
+import { remote } from "./remote.ts";
 
 /** The daemon quits when it has had no pane for this time. */
 const IDLE_MS = 15_000;
@@ -136,27 +130,41 @@ export async function runDaemon(path: string): Promise<void> {
 
   try {
     server = await listenDaemon(path, (socket) => {
-      const stop = onMessages(socket, (message) => {
-        if (message.type !== "open-pane") return;
-        stop();
-        const newer = takesOver(BUILD, message.build);
-        if (leaving || newer) {
-          send(socket, { type: "move" });
-          socket.end();
-          if (newer) handOver();
-          return;
-        }
-        // A pane CLI of an older build can connect after an upgrade.
-        if (message.protocol > DAEMON_PROTOCOL) {
-          send(socket, {
-            type: "error",
-            message: `the mdb daemon speaks protocol ${DAEMON_PROTOCOL}, not ${message.protocol}`,
-          });
-          socket.end();
-          return;
-        }
-        open(socket, message);
-      });
+      // The CLI of an open-pane waits for an answer. A message of a kind that the daemon does
+      // not know gets none, as before.
+      const refuse = (value: unknown) => {
+        if (!isObject(value) || value.type !== "open-pane") return;
+        send(socket, {
+          type: "error",
+          message: "the mdb daemon cannot read the open-pane message",
+        });
+        socket.end();
+      };
+      const stop = onMessages(
+        socket,
+        (message) => {
+          if (message.type !== "open-pane") return;
+          stop();
+          const newer = takesOver(BUILD, message.build);
+          if (leaving || newer) {
+            send(socket, { type: "move" });
+            socket.end();
+            if (newer) handOver();
+            return;
+          }
+          // A pane CLI of an older build can connect after an upgrade.
+          if (message.protocol > DAEMON_PROTOCOL) {
+            send(socket, {
+              type: "error",
+              message: `the mdb daemon speaks protocol ${DAEMON_PROTOCOL}, not ${message.protocol}`,
+            });
+            socket.end();
+            return;
+          }
+          open(socket, message);
+        },
+        refuse,
+      );
     });
   } catch (error) {
     // Another daemon started first. The pane CLIs connect to it.
@@ -172,9 +180,7 @@ export async function runDaemon(path: string): Promise<void> {
 async function snapshotOf(contents: WebContents | null): Promise<PaneSnapshot | null> {
   if (!contents || contents.isDestroyed()) return null;
   try {
-    const snapshot = (await contents.executeJavaScript("window.mdbRemote?.snapshot()")) as
-      | PaneSnapshot
-      | undefined;
+    const snapshot = await remote(contents).snapshot();
     if (!snapshot) return null;
     const keys = snapshot.tabs.flatMap((tab) => tab.history.map((entry) => entry.path));
     const stdin = stdinDocs(contents, keys.filter(isStdinKey));

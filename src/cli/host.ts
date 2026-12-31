@@ -1,5 +1,5 @@
 import { detect, type Pane, type Run, type Terminal } from "@zenbu-labs/pixel/terminal";
-import type { Render } from "../shared/types.ts";
+import type { Render } from "../core/args.ts";
 import { rexHost } from "./rex.ts";
 
 /** The terminal that mdb runs in, and what mdb must do differently there. */

@@ -1,4 +1,4 @@
-import type { Placement } from "../core/anchor.ts";
+import type { Placement } from "../shared/anchor.ts";
 import type { CommentThread } from "../shared/types.ts";
 import { COPIED_MS } from "./copy-code.ts";
 import { el } from "./dom.ts";

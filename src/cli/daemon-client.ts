@@ -5,15 +5,14 @@ import { dirname, join } from "node:path";
 import {
   claimStart,
   connectDaemon,
-  DAEMON_PROTOCOL,
   daemonSocket,
-  type OpenPane,
   onMessages,
   Restarts,
   restartStart,
   send,
 } from "../core/daemon.ts";
 import { claimProfile, profileBase } from "../core/profile.ts";
+import { DAEMON_PROTOCOL, type OpenPane } from "../shared/daemon-messages.ts";
 import type { PaneSnapshot } from "../shared/types.ts";
 import { electronLaunch, linuxSandboxProblem } from "./electron.ts";
 import { PACKAGE_ROOT, pixelDir } from "./paths.ts";

@@ -69,8 +69,12 @@ Run `pnpm smoke:linux` too when you change how mdb starts Electron, or the packa
 - **Check terminal behavior live.** The page tests do not use the terminal. For panes, the control socket, terminal keys, and the right-click menu, test by hand with `pnpm live`. It takes the arguments of `mdb`, for example `pnpm live docs/showcase.md --new`. After you change the code, use `--new`: only a new pane moves the open panes of `pnpm live` to the new build.
 - **Do not run your copy of mdb with the state of the user.** `pnpm live` gives each worktree its own state folder and its own daemon. If you run `node bin/mdb` without a separate `XDG_STATE_HOME`, a new pane moves all the open panes of the user to your build. Close only the panes that you opened. Do not stop the mdb daemon of the user: it shows the panes of other sessions too.
 - **Keep the layers apart.**
-  - `src/core` has no Electron and no DOM imports. The CLI and the main process both use it.
-  - `src/page` has no Node access. It uses only the `window.mdb` bridge (`MdbBridge` in `src/shared/types.ts`).
+  - `src/shared` has no Node, no Electron, and no DOM. It imports only from `src/shared`, and it imports no packages. All the parts use it.
+  - `src/core` has no Electron and no DOM. It can use Node. It imports only from `src/core` and `src/shared`. The CLI and the main process both use it.
+  - `src/page` has no Node access. It imports only from `src/page` and `src/shared`. It asks the main process only through the `window.mdb` bridge (`MdbBridge` in `src/shared/bridge.ts`), and the main process asks it only through `window.mdbRemote` (`MdbRemote` in `src/shared/remote.ts`).
+  - Each message between two processes has one declaration in `src/shared`, and a guard where it comes in as JSON. Do not write a channel name or a message shape a second time. Read "The contracts" in [docs/architecture.md](docs/architecture.md).
+  - `src/cli` and `src/main` do not import from each other, and do not import from `src/page`.
+  - oxlint checks these rules (`overrides` in `.oxlintrc.json`), so `pnpm lint` fails when an import breaks them. If the page and a Node part need the same logic, put it in `src/shared`. Read "The layers" in [docs/architecture.md](docs/architecture.md).
   - If page code has logic that you can test alone, put it in its own module without DOM calls, for example `src/page/tab-route.ts`.
 - **Remember that the page has many tabs.** Each tab has a finder and a reader. Code in a finder or a reader must check `isActive()` before it handles keys or paints shared state such as `CSS.highlights`. Read the "Tabs" part of the architecture document.
 - **Keep the agent skill up to date.** When you change the `mdb` command, its options, or what it prints, also change `skill/SKILL.md`, the `USAGE` text in `src/cli/usage.ts`, and `docs/usage.md` (the command and key reference). Change the README too if its quick start changes. The skill tells other agents how to use mdb.

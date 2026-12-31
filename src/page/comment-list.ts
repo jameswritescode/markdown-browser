@@ -1,5 +1,5 @@
-import { type Placement, placeStart } from "../core/anchor.ts";
-import { isNew } from "../core/comments-state.ts";
+import { type Placement, placeStart } from "../shared/anchor.ts";
+import { isNew } from "../shared/comments-state.ts";
 import type { CommentDoc } from "../shared/types.ts";
 import { el } from "./dom.ts";
 import { mountSidebar, type SidebarItem } from "./sidebar.ts";

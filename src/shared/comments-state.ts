@@ -1,6 +1,4 @@
-import type { CommentThread } from "../shared/types.ts";
-
-// No Node imports here: the page uses these too.
+import type { CommentThread } from "./types.ts";
 
 export function waitsForAgent(thread: CommentThread): boolean {
   return !thread.resolved && thread.messages.at(-1)?.author === "user";

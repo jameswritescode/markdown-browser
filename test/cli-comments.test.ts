@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { commentsCommand } from "../src/cli/comments.ts";
-import { makeAnchor } from "../src/core/anchor.ts";
+import { makeAnchor } from "../src/shared/anchor.ts";
 import { changeComments, commentsDir, readComments } from "../src/core/comments.ts";
 import { sourceText } from "../src/core/source-text.ts";
 import type { CommentThread } from "../src/shared/types.ts";

@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { deliverQueued, sendWhenStarted, waitForSplit } from "../src/cli/deliver.ts";
+import type { Launch } from "../src/core/args.ts";
 import { sendControl, serveControl } from "../src/core/control.ts";
 import { queueDocuments } from "../src/core/queue.ts";
 import { instanceSocket, instancesDir, registerInstance } from "../src/core/registry.ts";
 import { markWaiting } from "../src/core/waiting.ts";
-import type { Launch } from "../src/shared/types.ts";
 
 let state: string;
 const saved = process.env.XDG_STATE_HOME;

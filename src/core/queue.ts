@@ -1,5 +1,6 @@
 import type { Server } from "node:net";
-import { type ControlReply, type OpenMessage, sendControl, serveControl } from "./control.ts";
+import type { ControlReply, OpenMessage } from "../shared/control-messages.ts";
+import { sendControl, serveControl } from "./control.ts";
 
 /** A document that the pane did not take, and why. */
 export interface LostDocument {

@@ -1,7 +1,7 @@
 import { chmodSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { makeAnchor } from "../../src/core/anchor.ts";
+import { makeAnchor } from "../../src/shared/anchor.ts";
 import { commentsDir } from "../../src/core/comments.ts";
 import { sourceText } from "../../src/core/source-text.ts";
 import { ANCHOR_CASES, passageIn } from "../fixtures/anchors.ts";

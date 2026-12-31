@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openDaemonLog, openInDaemon, type RunningPane } from "../src/cli/daemon-client.ts";
-import { type DaemonMessage, listenDaemon, onMessages, send } from "../src/core/daemon.ts";
+import { listenDaemon, onMessages, send } from "../src/core/daemon.ts";
+import type { DaemonMessage } from "../src/shared/daemon-messages.ts";
 import type { PaneSnapshot, StartOptions } from "../src/shared/types.ts";
 
 let state: string;
@@ -21,9 +22,16 @@ afterEach(async () => {
   rmSync(state, { recursive: true, force: true });
 });
 
-const start = { root: "/r", openPath: "/r/a.md", waitToken: null } as unknown as StartOptions;
+const start: StartOptions = {
+  root: "/r",
+  openPath: "/r/a.md",
+  background: "transparent",
+  heading: null,
+  tab: null,
+  waitToken: null,
+};
 const pane = { tty: "/dev/ttys999", cwd: "/r", env: {}, start, fps: null, build: 1 };
-const snapshot = { version: 1, active: 0, tabs: [] } as unknown as PaneSnapshot;
+const snapshot: PaneSnapshot = { version: 1, active: 0, tabs: [] };
 
 interface FakeDaemon {
   /** The open-pane messages that came, and the socket of each. */

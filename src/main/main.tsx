@@ -1,9 +1,9 @@
-import type { StartOptions } from "../shared/types.ts";
 import { runDaemon } from "./daemon.ts";
 import { openPane } from "./pane.tsx";
 import { publishPane } from "./publish.ts";
+import { startArgument } from "./start-argument.ts";
 
-const options = JSON.parse(process.argv[2] ?? "null") as StartOptions | { daemon: string } | null;
+const options = startArgument(process.argv[2]);
 if (!options) throw new Error("mdb: start options missing; run mdb through bin/mdb");
 
 if ("daemon" in options) void runDaemon(options.daemon);

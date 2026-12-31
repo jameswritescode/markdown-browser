@@ -1,8 +1,8 @@
 import { basename, isAbsolute } from "node:path";
-import { VALUE_FLAGS } from "../core/args.ts";
+import { type Direction, type Launch, type Render, VALUE_FLAGS } from "../core/args.ts";
 import { type InstanceInfo, PROTOCOL } from "../core/registry.ts";
 import type { WaitingInfo } from "../core/waiting.ts";
-import type { Direction, Launch, Render } from "../shared/types.ts";
+import type { ControlOk, ControlResult } from "../shared/control-messages.ts";
 
 export type Action =
   | { kind: "here" }
@@ -135,7 +135,7 @@ export function panesInTab(
 }
 
 /** The line the CLI prints after a reused mdb pane answers. */
-export function reuseLine(result: unknown, shown: string): string {
+export function reuseLine(result: ControlResult | undefined, shown: string): string {
   if (result === "queued")
     return `mdb: will open ${shown} in the new mdb pane when the terminal shows it`;
   if (result === "tab") return `mdb: opened ${shown} in a tab in the mdb pane`;
@@ -146,10 +146,7 @@ export function reuseLine(result: unknown, shown: string): string {
 }
 
 /** The warning for a heading that matched nothing in the document mdb opened. */
-export function headingWarning(
-  reply: Record<string, unknown>,
-  heading: string | null,
-): string | null {
+export function headingWarning(reply: ControlOk, heading: string | null): string | null {
   return heading && reply.heading === false ? `mdb: no heading matches "${heading}"` : null;
 }
 

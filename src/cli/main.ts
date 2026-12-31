@@ -8,15 +8,15 @@ import {
   type Pane,
   type Terminal,
 } from "@zenbu-labs/pixel/terminal";
-import { parseArgs } from "../core/args.ts";
-import { type StdinContent, sendControl } from "../core/control.ts";
+import { type Direction, type Launch, parseArgs } from "../core/args.ts";
+import { sendControl } from "../core/control.ts";
 import { buildStamp } from "../core/daemon.ts";
 import { queueDocuments } from "../core/queue.ts";
 import { type InstanceInfo, instancesDir, listInstances } from "../core/registry.ts";
 import { loadResume, type ResumeState, resumedLaunch, takeResumeToken } from "../core/resume.ts";
 import { stdinKey } from "../core/stdin.ts";
 import { listWaiting, markWaiting } from "../core/waiting.ts";
-import type { Direction, Launch } from "../shared/types.ts";
+import type { StdinContent } from "../shared/remote.ts";
 import { commentsCommand } from "./comments.ts";
 import { openInDaemon, type RunningPane } from "./daemon-client.ts";
 import {

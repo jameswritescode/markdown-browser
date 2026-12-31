@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { makeAnchor, placeAnchor, placeStart } from "../src/core/anchor.ts";
+import { makeAnchor, placeAnchor, placeStart } from "../src/shared/anchor.ts";
 import { sourceText } from "../src/core/source-text.ts";
 import { ANCHOR_CASES, passageIn } from "./fixtures/anchors.ts";
 

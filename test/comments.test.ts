@@ -20,12 +20,11 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import {
   changeComments,
   commentsDir,
-  isNew,
   listComments,
   readComments,
   realDocPath,
-  waitsForAgent,
 } from "../src/core/comments.ts";
+import { isNew, waitsForAgent } from "../src/shared/comments-state.ts";
 import type { CommentAnchor, CommentDoc, CommentThread } from "../src/shared/types.ts";
 
 let dir: string;

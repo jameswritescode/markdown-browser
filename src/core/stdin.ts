@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { STDIN_PREFIX, titledStdinKey } from "../shared/stdin-key.ts";
 import type { StdinDoc } from "../shared/types.ts";
 
-import { STDIN_PREFIX, titledStdinKey } from "../shared/stdin-key.ts";
-
 export type { StdinDoc };
-export { STDIN_PREFIX, isStdinKey, isTitledStdinKey } from "../shared/stdin-key.ts";
 
 /** A titled key is the same for every pipe with that title, so a later pipe finds the tab. */
 export function stdinKey(title: string | null): string {

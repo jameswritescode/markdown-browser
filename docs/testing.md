@@ -2,13 +2,13 @@
 
 This document tells you how to test a change to mdb. It is for people and for coding agents. mdb has these types of test:
 
-| Test        | Command                   | What it tests                                                                |
-| ----------- | ------------------------- | ---------------------------------------------------------------------------- |
-| Unit tests  | `pnpm test`               | The logic in `src/core`, the CLI logic, the watchers, and pure page modules. |
-| Page tests  | `pnpm test:page`          | The real page and the real IPC, in an offscreen Electron window.             |
-| Smoke tests | `pnpm test:smoke`         | The real app in a pseudo-terminal: it starts, draws, and writes no errors.   |
-| Linux smoke | `pnpm smoke:linux [file]` | The smoke test on Linux, in a container, with mdb installed from a package.  |
-| Live checks | `pnpm live …`             | The parts that need a real terminal: panes, terminal keys, and the drawing.  |
+| Test        | Command                   | What it tests                                                                                 |
+| ----------- | ------------------------- | --------------------------------------------------------------------------------------------- |
+| Unit tests  | `pnpm test`               | The logic in `src/core` and `src/shared`, the CLI logic, the watchers, and pure page modules. |
+| Page tests  | `pnpm test:page`          | The real page and the real IPC, in an offscreen Electron window.                              |
+| Smoke tests | `pnpm test:smoke`         | The real app in a pseudo-terminal: it starts, draws, and writes no errors.                    |
+| Linux smoke | `pnpm smoke:linux [file]` | The smoke test on Linux, in a container, with mdb installed from a package.                   |
+| Live checks | `pnpm live …`             | The parts that need a real terminal: panes, terminal keys, and the drawing.                   |
 
 Before you commit, run all of these commands. They must pass:
 

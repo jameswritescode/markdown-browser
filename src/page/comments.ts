@@ -1,5 +1,5 @@
-import { makeAnchor, placeAnchor, type Placement, placeStart } from "../core/anchor.ts";
-import { isNew } from "../core/comments-state.ts";
+import { makeAnchor, placeAnchor, type Placement, placeStart } from "../shared/anchor.ts";
+import { isNew } from "../shared/comments-state.ts";
 import { isStdinKey } from "../shared/stdin-key.ts";
 import type {
   CommentAnchor,
