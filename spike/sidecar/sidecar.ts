@@ -32,7 +32,9 @@ if ("error" in parsed) {
   process.stderr.write(`${parsed.error}\n`);
   process.exit(2);
 }
-const start = parsed.start;
+// Ladybird paints its own color under a transparent page, and tgk has no way to show the
+// terminal through the page. Thus the page is always solid, with the background of the terminal.
+const start = { ...parsed.start, background: "solid" as const };
 
 const scans = new Map<string, Promise<ScanResult>>();
 const stdin = new StdinStore();
@@ -73,7 +75,11 @@ function openExternal(url: string): Promise<OpenResult> {
  * Asks the terminal for its colors (OSC 10, 11, and 4), as pixel does for `window.pixel.theme()`.
  * The host calls this before tgk takes the terminal.
  */
-function queryTheme(): { foreground: number[]; background: number[]; ansi: (number[] | null)[] } | null {
+function queryTheme(): {
+  foreground: number[];
+  background: number[];
+  ansi: (number[] | null)[];
+} | null {
   let fd: number;
   try {
     fd = openSync("/dev/tty", "r+");
@@ -106,7 +112,9 @@ function queryTheme(): { foreground: number[]; background: number[]; ansi: (numb
     }
   }
   const color = (prefix: string): number[] | null => {
-    const match = new RegExp(`\\]${prefix};rgba?:([0-9a-f]+)/([0-9a-f]+)/([0-9a-f]+)`, "i").exec(text);
+    const match = new RegExp(`\\]${prefix};rgba?:([0-9a-f]+)/([0-9a-f]+)/([0-9a-f]+)`, "i").exec(
+      text,
+    );
     return match ? match.slice(1, 4).map((part) => parseInt(part.slice(0, 2), 16)) : null;
   };
   const foreground = color("10");

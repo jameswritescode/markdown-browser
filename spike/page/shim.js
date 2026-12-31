@@ -5,7 +5,11 @@
   "use strict";
   let nextId = 1;
   const pending = new Map();
-  const listeners = { changed: new Set(), "folder-changed": new Set(), "comments-changed": new Set() };
+  const listeners = {
+    changed: new Set(),
+    "folder-changed": new Set(),
+    "comments-changed": new Set(),
+  };
 
   // tgk puts `window.tgk` in the page after the load. Calls before that wait.
   const bridge = new Promise((resolve) => {

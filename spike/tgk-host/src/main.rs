@@ -53,6 +53,19 @@ fn percent(text: &str) -> String {
     out
 }
 
+/// Gives the terminal the title `mdb · <name>`, as mdb does through pixel. tgk has no call for
+/// the title. Thus this writes to the terminal directly, and the bytes can land in the middle of
+/// a frame that tgk writes at the same time. A real port needs a call in tgk for this.
+fn set_terminal_title(page_title: &str) {
+    if page_title.starts_with("file://") {
+        return;
+    }
+    let name: String = page_title.chars().filter(|c| !c.is_control()).take(120).collect();
+    if let Ok(mut tty) = OpenOptions::new().write(true).open("/dev/tty") {
+        let _ = write!(tty, "\x1b]2;mdb \u{b7} {name}\x1b\\");
+    }
+}
+
 /// Serves the control socket: `eval <javascript>` and `shot` each give a request number. The
 /// main loop writes the answer to `reply-<n>.json` or `shot-<n>.png` in the debug folder.
 fn serve_control(dir: &Path, page: Page, log: Log) {
@@ -199,7 +212,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                     }
                 }
                 RendererEvent::Ready => log.line("ladybird ready (page loaded)"),
-                RendererEvent::Title(title) => log.line(&format!("title {title}")),
+                RendererEvent::Title(title) => {
+                    log.line(&format!("title {title}"));
+                    set_terminal_title(&title);
+                }
                 RendererEvent::Console(entry) => {
                     log.line(&format!("console {}: {}", entry.level, entry.text));
                 }
