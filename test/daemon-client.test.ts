@@ -109,6 +109,63 @@ test("after a crash, the pane comes back in a new daemon with its last snapshot"
   expect(await running.exited).toBe(1);
 });
 
+test("after a crash, a pane whose own daemon gave way waits for the daemon of a different CLI", async () => {
+  const first = await fakeDaemon();
+  let starts = 0;
+  // A CLI of a newer build connected first, and told the daemon to move: the daemon stopped with
+  // no error before this CLI connected. The newer CLI then starts its own daemon.
+  const startOne = () => {
+    starts++;
+    return { running: () => false, gaveWay: () => true };
+  };
+  const running = (await openInDaemon(pane, undefined, { path, start: startOne })) as RunningPane;
+  await expect.poll(() => first.opens.length).toBe(1);
+  send(first.opens[0]!.socket, { type: "opened" });
+  send(first.opens[0]!.socket, { type: "snapshot", snapshot });
+  await new Promise((done) => setTimeout(done, 50));
+  await first.crash();
+  await expect.poll(() => starts).toBe(1);
+  await new Promise((done) => setTimeout(done, 300));
+  expect(running.stopped()).toBe(false);
+  const newer = await fakeDaemon();
+  await expect.poll(() => newer.opens.length).toBe(1);
+  expect(newer.opens[0]!.message).toMatchObject({ start: { ...start, snapshot } });
+  expect(starts).toBe(1);
+  running.stop();
+  expect(await running.exited).toBe(1);
+});
+
+test("when no daemon comes after its own daemon gave way, the CLI starts a daemon again", async () => {
+  const started: FakeDaemon[] = [];
+  let starts = 0;
+  const startOne = () => {
+    if (++starts === 1) return { running: () => false, gaveWay: () => true };
+    void fakeDaemon().then((daemon) => started.push(daemon));
+    return { running: () => true };
+  };
+  const running = (await openInDaemon(pane, undefined, {
+    path,
+    start: startOne,
+    takeoverMs: 200,
+  })) as RunningPane;
+  await expect.poll(() => started[0]?.opens.length).toBe(1);
+  expect(starts).toBe(2);
+  running.stop();
+  expect(await running.exited).toBe(1);
+});
+
+test("a daemon that stops with an error ends the pane at once", async () => {
+  let starts = 0;
+  const startOne = () => {
+    starts++;
+    return { running: () => false, gaveWay: () => false };
+  };
+  const before = Date.now();
+  expect(await openInDaemon(pane, undefined, { path, start: startOne })).toBe(1);
+  expect(Date.now() - before).toBeLessThan(1000);
+  expect(starts).toBe(1);
+});
+
 test("the pane closes on the 3rd daemon crash in 60 seconds", async () => {
   await fakeDaemon();
   const { started, start: startOne } = starter();
@@ -193,6 +250,37 @@ test("a daemon that drops the pane before it shows it does not count as a crash"
   running.stop();
   expect(await running.exited).toBe(1);
 }, 20_000);
+
+test("a pane that its own daemon dropped when it gave way waits, and starts no daemon again", async () => {
+  const first = await fakeDaemon();
+  let starts = 0;
+  let gone = false;
+  // The daemon of this CLI takes the connection, but a CLI of a newer build told it to move
+  // first. It quits with no error before it reads the open-pane of this CLI.
+  const startOne = () => {
+    starts++;
+    const server = listenDaemon(path, (socket) => {
+      socket.destroy();
+      void server.then((it) => it.close());
+      gone = true;
+    });
+    return { running: () => !gone, gaveWay: () => gone };
+  };
+  const running = (await openInDaemon(pane, undefined, { path, start: startOne })) as RunningPane;
+  await expect.poll(() => first.opens.length).toBe(1);
+  send(first.opens[0]!.socket, { type: "opened" });
+  await new Promise((done) => setTimeout(done, 50));
+  await first.crash();
+  await expect.poll(() => gone).toBe(true);
+  await new Promise((done) => setTimeout(done, 400));
+  expect(starts).toBe(1);
+  expect(running.stopped()).toBe(false);
+  const newer = await fakeDaemon();
+  await expect.poll(() => newer.opens.length).toBe(1);
+  expect(starts).toBe(1);
+  running.stop();
+  expect(await running.exited).toBe(1);
+});
 
 test("a daemon that always drops the pane before it shows it stops after 10 tries", async () => {
   const startDying = () => {
