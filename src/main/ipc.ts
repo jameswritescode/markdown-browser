@@ -16,11 +16,10 @@ import {
   SEND,
   type Send,
 } from "../shared/bridge.ts";
+import { NO_STDIN_COMMENTS } from "../shared/comments-state.ts";
 import { isStdinKey } from "../shared/stdin-key.ts";
 import type { OpenResult, ScanResult, StartOptions } from "../shared/types.ts";
 import { CommentsWatcher, DocWatchers, FolderWatchers } from "./watcher.ts";
-
-const NO_STDIN_COMMENTS = "no comments on piped documents";
 
 /** What a page asks of the pane that shows it. */
 export interface PaneHooks {

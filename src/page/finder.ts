@@ -1,7 +1,7 @@
 import { filterDocs } from "../shared/filter.ts";
-import { SCAN_LIMIT } from "../shared/scan-limit.ts";
 import type { DocEntry, ScanResult, SearchHit } from "../shared/types.ts";
 import { el, highlighted } from "./dom.ts";
+import { finderText } from "./finder-text.ts";
 import { relativeTime } from "./time.ts";
 
 interface Row {
@@ -12,8 +12,6 @@ interface Row {
 
 export interface FinderOptions {
   scan: ScanResult;
-  /** Only the front tab's finder handles keys. */
-  isActive(): boolean;
   /** Extra hints for the status line, starting with " · ", or "". */
   hints(): string;
   onOpen(path: string, find?: string): void;
@@ -96,31 +94,20 @@ export function mountFinder(host: HTMLElement, opts: FinderOptions) {
         return li;
       }),
     );
-    const query = input.value.trim();
-    if (scan.docs.length === 0) empty.textContent = `No markdown files in ${scan.root}`;
-    else if (rows.length === 0 && query) {
-      empty.textContent =
-        mode === "search" ? `No text matches "${query}"` : `No docs match "${query}"`;
-    } else empty.textContent = "";
-    empty.hidden = !empty.textContent;
+    const text = finderText({
+      mode,
+      query: input.value.trim(),
+      rows: rows.length,
+      docs: scan.docs.length,
+      truncated: scan.truncated,
+      root: scan.root,
+    });
+    empty.textContent = text.empty;
+    empty.hidden = !text.empty;
     list.hidden = rows.length === 0;
-    const total = scan.truncated
-      ? `showing first ${SCAN_LIMIT.toLocaleString("en-US")} docs`
-      : `${scan.docs.length} docs`;
-    count.textContent =
-      mode === "search"
-        ? query
-          ? `${rows.length} ${rows.length === 1 ? "match" : "matches"} · ${total}`
-          : `search text · ${total}`
-        : query
-          ? `${rows.length} of ${total}`
-          : total;
-    hints.textContent =
-      mode === "search"
-        ? "enter open · esc back to filter"
-        : "enter open · / search text · esc clear · ctrl+c quit";
-    hints.textContent += opts.hints();
-    sigil.textContent = mode === "search" ? "/" : "›";
+    count.textContent = text.count;
+    hints.textContent = text.hints + opts.hints();
+    sigil.textContent = text.sigil;
     list.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
   };
 
@@ -183,8 +170,8 @@ export function mountFinder(host: HTMLElement, opts: FinderOptions) {
   });
 
   input.addEventListener("input", () => (mode === "filter" ? refilter() : research()));
-  const onKey = (event: KeyboardEvent) => {
-    if (root.hidden || !opts.isActive() || event.defaultPrevented) return;
+  const onKey = (event: KeyboardEvent): boolean => {
+    if (root.hidden) return false;
     const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
     if (document.activeElement !== input && plain && event.key.length === 1) input.focus();
@@ -201,12 +188,11 @@ export function mountFinder(host: HTMLElement, opts: FinderOptions) {
         if (mode === "filter") refilter();
         else research();
       } else if (mode === "search") setMode("filter");
-      else return;
+      else return false;
     } else if (event.key === "/" && mode === "filter" && !input.value) setMode("search");
-    else return;
-    event.preventDefault();
+    else return false;
+    return true;
   };
-  window.addEventListener("keydown", onKey);
 
   refilter();
 
@@ -219,6 +205,8 @@ export function mountFinder(host: HTMLElement, opts: FinderOptions) {
     hide: () => {
       root.hidden = true;
     },
+    /** Takes a key when the file list shows. True when the file list used the key. */
+    onKey,
     refresh: () => paint(),
     /** Takes a new scan of the same folder. Keeps the query and the selected file. */
     update(next: ScanResult) {
@@ -229,9 +217,6 @@ export function mountFinder(host: HTMLElement, opts: FinderOptions) {
       const at = rows.findIndex((row) => row.entry.path === keep);
       if (at > 0) select(at);
     },
-    destroy: () => {
-      window.removeEventListener("keydown", onKey);
-      root.remove();
-    },
+    destroy: () => root.remove(),
   };
 }

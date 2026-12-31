@@ -25,7 +25,7 @@ pnpm format:check
 
 The unit tests use vitest. They are in `test/`, one file for each module. Fixture folders and files are in `test/fixtures/`.
 
-Write a unit test when the code does not need the DOM or Electron. If page code has logic that you can test alone, put the logic in its own module without DOM calls. For example, `src/page/tab-route.ts` and `src/page/tab-labels.ts` are pure modules, and `test/tab-route.test.ts` and `test/tab-labels.test.ts` test them.
+Write a unit test when the code does not need the DOM or Electron. If page code has logic that you can test alone, put the logic in its own module without DOM calls. For example, `src/page/tab-route.ts` and `src/page/status-line.ts` are pure modules, and `test/tab-route.test.ts` and `test/status-line.test.ts` test them.
 
 Code that starts a process can take the start as an option. For example, `openInDaemon` (`src/cli/daemon-client.ts`) takes a `start` function. `test/daemon-client.test.ts` gives it a fake daemon on a socket in a temporary folder. Thus the test can crash the daemon and move the pane, with no Electron. In the same way, `runPaneSession` (`src/cli/pane-session.ts`) takes its host, its backend, and what it uses of the process. `test/pane-session.test.ts` gives it a host and a backend of the test, and a state folder of its own.
 
@@ -130,6 +130,7 @@ pnpm exec vitest run --config vitest.page.config.mts -t outline
 | `remote.test.ts`          | A remote open with a heading, and a heading that does not match.                   |
 | `control.test.ts`         | The control socket: the registry, a file, a heading, `--replace`, stdin, a folder. |
 | `tabs.test.ts`            | Tabs: open, switch, the state of each tab, file changes, close, and quit.          |
+| `keys.test.ts`            | The order of the keys, the keys in a text field, and keys and highlights in tabs.  |
 | `stdin.test.ts`           | Documents from stdin in tabs.                                                      |
 | `sessions.test.ts`        | Two pages in one process: start options, stdin documents, and quit.                |
 | `snapshot.test.ts`        | A snapshot of the tabs, a restore into a new page, and a start with a snapshot.    |

@@ -60,8 +60,20 @@
           "__dirname",
           "__filename",
           "require"
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "CSS",
+            "property": "highlights",
+            "message": "All the tabs share CSS.highlights. Use the Highlights of the tab (src/page/highlights.ts)."
+          }
         ]
       }
+    },
+    {
+      "files": ["src/page/highlights.ts"],
+      "rules": { "no-restricted-properties": "off" }
     },
     {
       "files": ["src/core/**"],

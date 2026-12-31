@@ -1,6 +1,7 @@
-import { type Placement, placeStart } from "../shared/anchor.ts";
+import type { Placement } from "../shared/anchor.ts";
 import { isNew } from "../shared/comments-state.ts";
 import type { CommentDoc } from "../shared/types.ts";
+import { byStart } from "./comment-places.ts";
 import { el } from "./dom.ts";
 import { mountSidebar, type SidebarItem } from "./sidebar.ts";
 
@@ -71,11 +72,4 @@ export function mountCommentList(host: HTMLElement, select: (id: string) => void
       );
     },
   };
-}
-
-/** The order of the document. The comments with no place come last. */
-export function byStart(a: Placement, b: Placement): number {
-  const [from, to] = [placeStart(a), placeStart(b)];
-  // Infinity - Infinity is not a number.
-  return from === to ? 0 : from - to;
 }

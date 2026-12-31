@@ -76,7 +76,11 @@ Run `pnpm smoke:linux` too when you change how mdb starts Electron, or the packa
   - `src/cli` and `src/main` do not import from each other, and do not import from `src/page`.
   - oxlint checks these rules (`overrides` in `.oxlintrc.json`), so `pnpm lint` fails when an import breaks them. If the page and a Node part need the same logic, put it in `src/shared`. Read "The layers" in [docs/architecture.md](docs/architecture.md).
   - If page code has logic that you can test alone, put it in its own module without DOM calls, for example `src/page/tab-route.ts`.
-- **Remember that the page has many tabs.** Each tab has a finder and a reader. Code in a finder or a reader must check `isActive()` before it handles keys or paints shared state such as `CSS.highlights`. Read the "Tabs" part of the architecture document.
+- **Remember that the page has many tabs.** Each tab has a finder and a reader, and all of them are in the page at the same time. Read the "Tabs" part of the architecture document. A new part of a finder or a reader obeys these rules:
+  - Do not add a `keydown` listener. Give the part an `onKey(event)` that returns `true` when it used the key, and call it from the `onKey` of its owner, at the correct place in the order. If the part has a text field, give it a `fieldKey(event)` too. The only key listener is in `src/page/tabs.ts`, and it gives a key only to the front tab.
+  - Do not use `CSS.highlights`. Give the ranges to the `Highlights` of the tab (`paint` in `src/page/highlights.ts`). They show only while the tab is in front. oxlint refuses `CSS.highlights` in other files.
+  - Use `isActive()` only to know if the user sees the tab, for example to mark a change as seen.
+  - Look up elements in the element of the part, not in `document`. A different tab can have an element with the same id.
 - **Keep the agent skill up to date.** When you change the `mdb` command, its options, or what it prints, also change `skill/SKILL.md`, the `USAGE` text in `src/cli/usage.ts`, and `docs/usage.md` (the command and key reference). Change the README too if its quick start changes. The skill tells other agents how to use mdb.
 
 ## Documentation

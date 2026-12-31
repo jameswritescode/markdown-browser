@@ -23,6 +23,9 @@ const LOCK_RETRY_MS = 20;
 const LOCK_OLD_MS = 10_000;
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 const LETTERS_AND_DIGITS = `${LETTERS}0123456789`;
+const ID_LENGTH = 4;
+/** The id of a thread, as the source of a regular expression. `newId` makes the ids. */
+export const THREAD_ID = `[a-z][a-z0-9]{${ID_LENGTH - 1}}`;
 
 type Failure = Extract<CommentResult, { ok: false }>;
 
@@ -264,7 +267,8 @@ function newId(env: NodeJS.ProcessEnv): string {
   const used = new Set(listComments(env).docs.flatMap((doc) => doc.threads.map(({ id }) => id)));
   const pick = (from: string) => from[randomInt(from.length)]!;
   for (;;) {
-    const id = pick(LETTERS) + Array.from({ length: 3 }, () => pick(LETTERS_AND_DIGITS)).join("");
+    const rest = Array.from({ length: ID_LENGTH - 1 }, () => pick(LETTERS_AND_DIGITS));
+    const id = pick(LETTERS) + rest.join("");
     if (!used.has(id)) return id;
   }
 }

@@ -9,6 +9,13 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/** Scrolls so that the place at `viewportTop`, in pixels from the top of the window, is at the top. */
+export function scrollToViewportTop(scroller: HTMLElement, viewportTop: number): void {
+  scroller.scrollTo({
+    top: viewportTop - scroller.getBoundingClientRect().top + scroller.scrollTop,
+  });
+}
+
 export function highlighted(
   text: string,
   ranges: [number, number][],

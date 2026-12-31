@@ -1,6 +1,7 @@
 import type { TabSnapshot } from "../shared/types.ts";
 import { el } from "./dom.ts";
 import { mountFinder } from "./finder.ts";
+import { tabHighlights } from "./highlights.ts";
 import { mountReader } from "./reader.ts";
 
 export interface TabHooks {
@@ -25,9 +26,11 @@ export function createTab(host: HTMLElement, startRoot: string, hooks: TabHooks)
   let destroyed = false;
   let rescans = 0;
 
+  const highlights = tabHighlights();
   const reader = mountReader(pane, {
     root: () => root,
     isActive: hooks.isActive,
+    highlights,
     tabInfo: hooks.tabInfo,
     hints: hooks.hints,
     onState: () => made && hooks.onState(),
@@ -65,7 +68,6 @@ export function createTab(host: HTMLElement, startRoot: string, hooks: TabHooks)
       if (scanRoot !== root) return showFinder();
       finder = mountFinder(pane, {
         scan,
-        isActive: hooks.isActive,
         hints: hooks.hints,
         onOpen: (path, find) => void open(path, { find }),
       });
@@ -117,16 +119,26 @@ export function createTab(host: HTMLElement, startRoot: string, hooks: TabHooks)
     activate() {
       const focused = document.activeElement as HTMLElement | null;
       if (!pane.contains(focused) || !focused?.closest(".comment-box")) focused?.blur();
+      highlights.show();
       reader.activate();
       if (finder && !reader.currentPath()) finder.focus();
     },
-    deactivate: () => reader.deactivate(),
+    deactivate() {
+      highlights.hide();
+      reader.deactivate();
+    },
+    /** Gives a key to the part that the tab shows. True when that part used the key. */
+    onKey(event: KeyboardEvent): boolean {
+      if (reader.inView()) return reader.onKey(event);
+      return finder?.onKey(event) ?? false;
+    },
     refresh() {
       reader.refresh();
       finder?.refresh();
     },
     destroy() {
       destroyed = true;
+      highlights.hide();
       unsubscribeFolder();
       reader.destroy();
       finder?.destroy();

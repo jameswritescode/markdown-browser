@@ -101,21 +101,24 @@ export function mountCommentBox(actions: CommentBoxActions) {
 
   field.addEventListener("input", actions.input);
   for (const event of ["focus", "blur", "click"]) field.addEventListener(event, actions.onHints);
-  field.addEventListener("keydown", (event) => {
-    // The keys of the document must not see what the user types.
-    event.stopPropagation();
-    if (event.isComposing) return;
-    if (event.key === "Enter") {
-      if (event.shiftKey || event.altKey) document.execCommand("insertText", false, "\n");
-      else actions.send();
-    } else if (event.key === "Escape") actions.discard();
-    else if (event.ctrlKey && event.key === "r") actions.toggle();
-    else return;
-    event.preventDefault();
-  });
 
   return {
     element,
+    /**
+     * A key in the field: true when the box used it, false when the field takes it as text. Null
+     * for a key from a different place.
+     */
+    fieldKey(event: KeyboardEvent): boolean | null {
+      if (event.target !== field) return null;
+      if (event.isComposing) return false;
+      if (event.key === "Enter") {
+        if (event.shiftKey || event.altKey) document.execCommand("insertText", false, "\n");
+        else actions.send();
+      } else if (event.key === "Escape") actions.discard();
+      else if (event.ctrlKey && event.key === "r") actions.toggle();
+      else return false;
+      return true;
+    },
     text: () => field.value,
     /** The keys that work now, for the status line. */
     hints(): string {
