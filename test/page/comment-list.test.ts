@@ -61,6 +61,7 @@ const beside = () =>
   page.eval<boolean>(
     "document.querySelector('.markdown-body').getBoundingClientRect().right <= document.querySelector('.comment-list').getBoundingClientRect().left",
   );
+/** Poll it: a row has no text here until Chromium draws it (`content-visibility` in the CSS). */
 const listText = () => page.eval<string>("document.querySelector('.comment-list').innerText");
 
 test("the status line counts the open, the new, and the draft comments", async () => {
@@ -96,6 +97,7 @@ test("the sidebar shows all comments, and stays open while the user goes to them
   await expect.poll(countText).toBe("2 open · 1 draft");
   await page.key("C", ["shift"]);
   await expect.poll(listShown).toBe(true);
+  await expect.poll(listText).toContain("Done it");
   const text = await listText();
   // The open ones are in the order of the document.
   const at = ["Open", "In alpha", "In gamma", "Drafts", "Unsent", "Resolved", "Done it"].map(
@@ -220,9 +222,9 @@ test("a comment with no place opens in the sidebar, where the user can answer it
   await page.key("m");
   await expect.poll(inList).toContain("Where?");
   expect(await listShown()).toBe(true);
-  expect(await inList()).toContain("went away");
+  await expect.poll(inList).toContain("went away");
   // The box replaces the text of its row.
-  expect((await listText()).split("Where?")).toHaveLength(2);
+  await expect.poll(async () => (await listText()).split("Where?")).toHaveLength(2);
   await page.key("Enter");
   await page.type("Still here");
   await page.shot("3-lost-in-list");
